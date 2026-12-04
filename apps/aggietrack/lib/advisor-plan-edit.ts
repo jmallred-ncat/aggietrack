@@ -63,7 +63,7 @@ async function loadAuthorizedPlan(
             student: { 
                 select: { 
                     advisorId: true,
-                    catalogYearId: true,
+                    catalogYear: { select: { id: true } },
                 } 
             },
             courses: {
@@ -233,7 +233,7 @@ export async function advisorAddCourse(
     const requestedIds = [input.courseId, ...input.companionIds];
     const availableCourses = await loadAddableCourses(
         db,
-        plan.student.catalogYearId,
+        plan.student.catalogYear.id,
         requestedIds,
     );
 
