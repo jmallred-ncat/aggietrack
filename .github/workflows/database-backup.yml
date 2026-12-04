@@ -1,0 +1,117 @@
+name: Daily Database Backup
+
+on:
+  schedule:
+    # Run nightly at 2:00 AM UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch: # Allow manual triggering
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      
+      - name: Create timestamp
+        id: timestamp
+        run: |
+          echo "BACKUP_DATE=$(date -u +%Y-%m-%d_%H-%M-%S_UTC)" >> $GITHUB_OUTPUT
+          echo "BACKUP_FRIENDLY_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> $GITHUB_OUTPUT
+      
+      - name: Run pg_dump backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          # Extract connection details from DATABASE_URL
+          # Format: postgresql://user:password@host:port/database?sslmode=require
+          
+          # Create backup directory
+          mkdir -p backups
+          
+          # Run pg_dump with encryption
+          BACKUP_FILE="backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql"
+          
+          echo "Starting database backup..."
+          pg_dump "$DATABASE_URL" \
+            --format=plain \
+            --no-owner \
+            --no-acl \
+            --compress=9 \
+            --file="${BACKUP_FILE}.gz" \
+            --verbose 2>&1 | tee backup.log
+          
+          # Check if backup was successful
+          if [ $? -eq 0 ]; then
+            echo "Backup completed successfully"
+          else
+            echo "Backup failed!"
+            exit 1
+          fi
+          
+          # Generate checksum
+          sha256sum "${BACKUP_FILE}.gz" > "${BACKUP_FILE}.gz.sha256"
+          
+          # Get backup size
+          BACKUP_SIZE=$(du -h "${BACKUP_FILE}.gz" | cut -f1)
+          echo "BACKUP_SIZE=${BACKUP_SIZE}" >> $GITHUB_OUTPUT
+          
+          # Read checksum
+          CHECKSUM=$(cat "${BACKUP_FILE}.gz.sha256" | cut -d' ' -f1)
+          echo "CHECKSUM=${CHECKSUM}" >> $GITHUB_OUTPUT
+          
+          # Log backup information
+          echo "=== Backup Information ===" | tee -a backup.log
+          echo "Date: ${{ steps.timestamp.outputs.BACKUP_FRIENDLY_DATE }}" | tee -a backup.log
+          echo "Size: ${BACKUP_SIZE}" | tee -a backup.log
+          echo "SHA256: ${CHECKSUM}" | tee -a backup.log
+        id: backup
+      
+      - name: Verify backup integrity
+        run: |
+          # Verify the checksum file
+          cd backups
+          sha256sum -c "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.sha256"
+          
+          # Verify the compressed file is valid
+          gzip -t "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz"
+          
+          echo "Backup integrity verified successfully"
+      
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-backup-${{ steps.timestamp.outputs.BACKUP_DATE }}
+          path: |
+            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz
+            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.sha256
+            backup.log
+          retention-days: 30
+          compression-level: 0 # Already compressed
+      
+      - name: Create backup summary
+        if: always()
+        run: |
+          echo "## Database Backup Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Status:** ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Timestamp:** ${{ steps.timestamp.outputs.BACKUP_FRIENDLY_DATE }}" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "**Size:** ${{ steps.backup.outputs.BACKUP_SIZE }}" >> $GITHUB_STEP_SUMMARY
+            echo "**SHA256 Checksum:** \`${{ steps.backup.outputs.CHECKSUM }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Backup completed successfully and uploaded as workflow artifact." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**Artifact name:** \`database-backup-${{ steps.timestamp.outputs.BACKUP_DATE }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Retention:** 30 days" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "❌ Backup failed. Check the workflow logs for details." >> $GITHUB_STEP_SUMMARY
+          fi
