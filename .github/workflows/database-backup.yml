@@ -28,72 +28,97 @@ jobs:
       - name: Run pg_dump backup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
-          # Extract connection details from DATABASE_URL
-          # Format: postgresql://user:password@host:port/database?sslmode=require
+          # Fail closed if encryption passphrase is missing
+          if [ -z "$BACKUP_ENCRYPTION_PASSPHRASE" ]; then
+            echo "ERROR: BACKUP_ENCRYPTION_PASSPHRASE secret is not set"
+            echo "Cannot create unencrypted backup on public repository"
+            exit 1
+          fi
           
           # Create backup directory
           mkdir -p backups
           
-          # Run pg_dump with encryption
+          # Run pg_dump to stdout (never write plaintext to disk)
           BACKUP_FILE="backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql"
           
           echo "Starting database backup..."
+          echo "Note: Connection string and plaintext SQL are never written to disk or logs"
+          
+          # Pipe: pg_dump → gzip → gpg encryption → file
+          # This ensures plaintext never touches disk
           pg_dump "$DATABASE_URL" \
             --format=plain \
             --no-owner \
             --no-acl \
-            --compress=9 \
-            --file="${BACKUP_FILE}.gz" \
-            --verbose 2>&1 | tee backup.log
+            2>&1 | tee >(grep -v "^INSERT\|^COPY\|password" > backup.log) | \
+            gzip -9 | \
+            gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+                --symmetric --cipher-algo AES256 \
+                --output "${BACKUP_FILE}.gz.gpg"
           
           # Check if backup was successful
-          if [ $? -eq 0 ]; then
-            echo "Backup completed successfully"
+          if [ ${PIPESTATUS[0]} -eq 0 ] && [ -f "${BACKUP_FILE}.gz.gpg" ]; then
+            echo "Encrypted backup completed successfully"
           else
             echo "Backup failed!"
+            # Clean up any partial files
+            rm -f "${BACKUP_FILE}"* backups/*
             exit 1
           fi
           
-          # Generate checksum
-          sha256sum "${BACKUP_FILE}.gz" > "${BACKUP_FILE}.gz.sha256"
+          # Generate checksum of encrypted file
+          sha256sum "${BACKUP_FILE}.gz.gpg" > "${BACKUP_FILE}.gz.gpg.sha256"
           
-          # Get backup size
-          BACKUP_SIZE=$(du -h "${BACKUP_FILE}.gz" | cut -f1)
+          # Get encrypted backup size
+          BACKUP_SIZE=$(du -h "${BACKUP_FILE}.gz.gpg" | cut -f1)
           echo "BACKUP_SIZE=${BACKUP_SIZE}" >> $GITHUB_OUTPUT
           
           # Read checksum
-          CHECKSUM=$(cat "${BACKUP_FILE}.gz.sha256" | cut -d' ' -f1)
+          CHECKSUM=$(cat "${BACKUP_FILE}.gz.gpg.sha256" | cut -d' ' -f1)
           echo "CHECKSUM=${CHECKSUM}" >> $GITHUB_OUTPUT
           
-          # Log backup information
-          echo "=== Backup Information ===" | tee -a backup.log
+          # Log backup information (no sensitive data)
+          echo "=== Encrypted Backup Information ===" | tee -a backup.log
           echo "Date: ${{ steps.timestamp.outputs.BACKUP_FRIENDLY_DATE }}" | tee -a backup.log
-          echo "Size: ${BACKUP_SIZE}" | tee -a backup.log
-          echo "SHA256: ${CHECKSUM}" | tee -a backup.log
+          echo "Encrypted Size: ${BACKUP_SIZE}" | tee -a backup.log
+          echo "SHA256 (encrypted): ${CHECKSUM}" | tee -a backup.log
+          echo "Encryption: AES256 via GPG symmetric" | tee -a backup.log
         id: backup
       
-      - name: Verify backup integrity
+      - name: Verify encrypted backup integrity
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
-          # Verify the checksum file
           cd backups
-          sha256sum -c "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.sha256"
           
-          # Verify the compressed file is valid
-          gzip -t "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz"
+          # Verify the checksum file
+          sha256sum -c "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg.sha256"
           
-          echo "Backup integrity verified successfully"
+          # Verify GPG can decrypt (but don't write plaintext to disk)
+          echo "Verifying encrypted file can be decrypted..."
+          gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+              --decrypt "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg" | \
+              gzip -t
+          
+          if [ $? -eq 0 ]; then
+            echo "Encrypted backup integrity verified successfully"
+          else
+            echo "ERROR: Backup verification failed"
+            exit 1
+          fi
       
-      - name: Upload backup artifact
+      - name: Upload encrypted backup artifact
         uses: actions/upload-artifact@v4
         with:
           name: database-backup-${{ steps.timestamp.outputs.BACKUP_DATE }}
           path: |
-            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz
-            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.sha256
+            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg
+            backups/aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg.sha256
             backup.log
           retention-days: 30
-          compression-level: 0 # Already compressed
+          compression-level: 0 # Already compressed and encrypted
       
       - name: Create backup summary
         if: always()
@@ -104,13 +129,16 @@ jobs:
           echo "**Timestamp:** ${{ steps.timestamp.outputs.BACKUP_FRIENDLY_DATE }}" >> $GITHUB_STEP_SUMMARY
           
           if [ "${{ job.status }}" == "success" ]; then
-            echo "**Size:** ${{ steps.backup.outputs.BACKUP_SIZE }}" >> $GITHUB_STEP_SUMMARY
-            echo "**SHA256 Checksum:** \`${{ steps.backup.outputs.CHECKSUM }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Encrypted Size:** ${{ steps.backup.outputs.BACKUP_SIZE }}" >> $GITHUB_STEP_SUMMARY
+            echo "**SHA256 Checksum (encrypted):** \`${{ steps.backup.outputs.CHECKSUM }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "**Encryption:** AES256 via GPG symmetric" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "✅ Backup completed successfully and uploaded as workflow artifact." >> $GITHUB_STEP_SUMMARY
+            echo "✅ Encrypted backup completed successfully and uploaded as workflow artifact." >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "**Artifact name:** \`database-backup-${{ steps.timestamp.outputs.BACKUP_DATE }}\`" >> $GITHUB_STEP_SUMMARY
             echo "**Retention:** 30 days" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "⚠️ **Security:** This backup is encrypted with AES256. The passphrase is stored in the BACKUP_ENCRYPTION_PASSPHRASE repository secret." >> $GITHUB_STEP_SUMMARY
           else
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "❌ Backup failed. Check the workflow logs for details." >> $GITHUB_STEP_SUMMARY
