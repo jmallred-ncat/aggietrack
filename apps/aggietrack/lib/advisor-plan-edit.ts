@@ -113,7 +113,7 @@ async function loadAuthorizedPlan(
         throw new PlanRejected({ success: false, error: draftLockedMessage });
     }
     if (plan.revision !== expectedRevision) {
-        throw new PlanRejected({ success: false, error: planChangedMessage, code: "stale" });
+        throw new PlanRejected({ success: false, error: planChangedMessage });
     }
 
     return plan;
@@ -219,14 +219,14 @@ export async function advisorAddCourse(
 
     // Build sets of course IDs for validation
     const satisfiedCourseIds = new Set([
-        ...standing.satisfiedSources.map(s => s.id),
+        ...standing.satisfied,
         ...snapshot.courses.map(c => c.id),
     ]);
-    const completedCourseIds = new Set(standing.completedSources.map(s => s.id));
+    const completedCourseIds = new Set(standing.completed);
     const sameTermCourseIds = new Set(snapshot.courses.map(c => c.id));
     const onTranscriptIds = new Set([
-        ...standing.completedSources.map(s => s.id),
-        ...standing.inProgressSources.map(s => s.id),
+        ...standing.completed,
+        ...standing.satisfied,
     ]);
 
     // Load the course being added and any companions
@@ -320,6 +320,8 @@ export async function advisorAddCourse(
         data: {
             plannedTermId: plan.id,
             authorId: input.advisorId,
+            authorName: input.advisorName,
+            authorRole: "ADVISOR",
             requestId: input.requestId,
             kind: "NOTE",
             body: `Advisor added: ${courseNames}`,
@@ -381,6 +383,8 @@ export async function advisorRemoveCourse(
         data: {
             plannedTermId: plan.id,
             authorId: input.advisorId,
+            authorName: input.advisorName,
+            authorRole: "ADVISOR",
             requestId: input.requestId,
             kind: "NOTE",
             body: `Advisor removed: ${courseName}`,

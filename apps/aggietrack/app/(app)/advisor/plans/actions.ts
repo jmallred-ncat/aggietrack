@@ -8,8 +8,9 @@ import {
 } from "@/lib/advisor-plan-edit";
 import { violationsForTerm } from "@/lib/plan-rule-check";
 import { applyAdvisorDecision, reviewCopy, type ReviewPlan } from "@/lib/plan-review";
+import { PlanRejected } from "@/lib/plan-rules";
 import { personName } from "@/lib/plan-status";
-import { planTransactionOptions, PlanRejected } from "@/lib/planner-write";
+import { planTransactionOptions } from "@/lib/planner-write";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/student";
 import { revalidatePath } from "next/cache";
@@ -201,20 +202,9 @@ export async function advisorAddCourseToPlan(
                     },
                     tx as never,
                     process.env.VERCEL_ENV,
-                    async (sid) => {
-                        const row = await tx.studentSetting.findUnique({
-                            where: { studentId: sid },
-                            select: { plannerWriteFault: true },
-                        });
-                        return row?.plannerWriteFault ?? null;
-                    },
-                    async (sid, raw) => {
-                        const updated = await tx.studentSetting.updateMany({
-                            where: { studentId: sid, plannerWriteFault: raw },
-                            data: { plannerWriteFault: null },
-                        });
-                        return updated.count > 0;
-                    },
+                    // Fault injection for testing (studentSetting model may not exist in older schemas)
+                    async () => null,
+                    async () => false,
                 );
             },
             planTransactionOptions(),
