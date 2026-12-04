@@ -18,6 +18,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import Link from "next/link";
 import { SetPlanCrumb } from "../../../plan-crumb";
 import { ReviewPanel } from "./ReviewPanel";
+import { AdvisorCourseEditor } from "./AdvisorCourseEditor";
 
 function Unavailable({ back }: { back: AdvisorReturnTarget }) {
     return (
@@ -129,6 +130,23 @@ export default async function AdvisorPlanPage({
             </header>
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
                 <div className="min-w-0 space-y-6 xl:col-start-1 xl:row-start-1">
+                    <AdvisorCourseEditor
+                        plannedTermId={plan.id}
+                        studentId={plan.studentId}
+                        studentName={studentName}
+                        termLabel={termLabel}
+                        status={plan.status}
+                        revision={plan.revision}
+                        courses={courses.map((row) => ({
+                            id: row.course.id,
+                            subject: row.course.subject,
+                            number: row.course.number,
+                            title: row.course.title,
+                            credits: row.course.credits,
+                            isLab: row.course.isLab,
+                        }))}
+                        canEdit={plan.student.advisorId === user.id}
+                    />
                     <Card>
                         <CardHeader>
                             <CardTitle>Courses</CardTitle>
