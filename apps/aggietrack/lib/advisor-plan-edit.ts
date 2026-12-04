@@ -129,7 +129,6 @@ async function loadAddableCourses(
 ): Promise<Map<string, AddCourseRecord>> {
     const rows = await db.course.findMany({
         where: {
-            catalogYearId,
             id: { in: [...courseIds] },
         },
         select: {
@@ -170,11 +169,12 @@ async function loadAddableCourses(
 
 /**
  * Find allowed companion courses (corequisites) for a given course.
+ * Includes both catalog corequisites and reverse links.
  */
 function getAllowedCompanionIds(course: AddCourseRecord): Set<string> {
     const companions = new Set<string>();
     for (const group of course.rule.groups) {
-        if (group.isConcurrent && group.fromCatalog) {
+        if (group.isConcurrent) {
             for (const option of group.options) {
                 companions.add(option.id);
             }
