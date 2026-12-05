@@ -100,7 +100,13 @@ export default function LoginForm({
                             <InputGroup>
                                 <InputGroupInput {...field} id={passwordId} aria-invalid={fieldState.invalid} placeholder="Password" autoComplete="current-password"
                                     type={passwordType} />
-                                <InputGroupButton type="button" tabIndex={-1} onClick={() => setPasswordType(prev => prev === "password" ? "text" : "password")}>
+                                <InputGroupButton 
+                                    type="button" 
+                                    tabIndex={-1} 
+                                    onClick={() => setPasswordType(prev => prev === "password" ? "text" : "password")}
+                                    aria-label={passwordType === "password" ? "Show password" : "Hide password"}
+                                    aria-pressed={passwordType === "text"}
+                                >
                                     {passwordType === "text" ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
                                 </InputGroupButton>
                             </InputGroup>

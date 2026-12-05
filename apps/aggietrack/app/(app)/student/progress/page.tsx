@@ -35,13 +35,11 @@ function StatusLegend() {
         <dl className="not-typeset mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {courseStatuses.map(({ value, label, detail, icon: Icon }) => (
                 <div key={value} className="flex w-full items-center gap-2.5 rounded-lg bg-muted py-1.5 pr-3.5 pl-1.5 sm:w-auto">
-                    <span className="inline-flex size-7 items-center justify-center rounded-[10px] bg-accent text-accent-foreground">
+                    <span className="inline-flex size-7 items-center justify-center rounded-[10px] bg-accent text-accent-foreground" aria-hidden="true">
                         <Icon className="size-4" />
                     </span>
-                    <div className="leading-tight">
-                        <dt className="text-sm font-medium text-foreground">{label}</dt>
-                        <dd className="text-xs text-muted-foreground">{detail}</dd>
-                    </div>
+                    <dt className="text-sm font-medium text-foreground leading-tight">{label}</dt>
+                    <dd className="text-xs text-muted-foreground leading-tight">{detail}</dd>
                 </div>
             ))}
         </dl>

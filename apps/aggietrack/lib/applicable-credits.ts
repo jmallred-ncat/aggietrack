@@ -26,20 +26,23 @@ const NON_CREDIT_GRADES = new Set<Grade>([Grade.F, Grade.W, Grade.I]);
 
 /**
  * A grade earns degree credit when it is a recorded result other than F, W, or I.
+ * A null grade (meaning completed but not yet graded) also earns credit.
  * A null minimum still does not make a failure, withdrawal, or incomplete count.
  */
 export function earnsDegreeCredit(grade: Grade | null): boolean {
-  return grade != null && !NON_CREDIT_GRADES.has(grade);
+  if (grade === null) return true;
+  return !NON_CREDIT_GRADES.has(grade);
 }
 
 /**
  * Check if a grade meets the minimum requirement.
  * Returns true if actualGrade >= minGrade, or if minGrade is null (no requirement).
+ * A null actualGrade (meaning completed but not yet graded) is treated optimistically as meeting any minimum.
  * Callers that award credit must also reject F, W, and I via earnsDegreeCredit.
  */
 export function meetsMinimumGrade(actualGrade: Grade | null, minGrade: Grade | null): boolean {
   if (!minGrade) return true;
-  if (!actualGrade) return false;
+  if (!actualGrade) return true;
   return GRADE_ORDER[actualGrade] >= GRADE_ORDER[minGrade];
 }
 

@@ -660,3 +660,86 @@ test("form save preserves ordinary and slot FAILED/WITHDRAWN/IN_PROGRESS/Incompl
     });
   }
 });
+
+test("T-73: completed course without grade counts toward earned credits", async () => {
+  const catalogYear = await prisma.catalogYear.findFirst({
+    where: { year: 2025, program: { name: "Information Technology" } },
+  });
+  assert.ok(catalogYear, "Information Technology 2025 catalog should exist");
+
+  const userId = `test-user-${Date.now()}-t73`;
+  const user = await prisma.user.create({
+    data: {
+      id: userId,
+      name: "Test T73",
+      email: `test-t73-${Date.now()}@example.test`,
+      firstName: "Test",
+      lastName: "T73",
+      role: "STUDENT",
+      studentProfile: {
+        create: {
+          standing: StudentStanding.FRESHMAN,
+          catalogYearId: catalogYear.id,
+        },
+      },
+    },
+    include: { studentProfile: true },
+  });
+
+  assert.ok(user.studentProfile, "Test student should have a profile");
+  const studentId = user.studentProfile.id;
+
+  try {
+    // Find MATH 110 on the catalog
+    const math110 = await prisma.course.findFirst({
+      where: { subject: "MATH", number: "110" },
+    });
+    assert.ok(math110, "MATH 110 should exist");
+
+    // Find the recommended term course for MATH 110
+    const math110rtc = await prisma.recommendedTermCourse.findFirst({
+      where: {
+        courseId: math110.id,
+        term: { catalogYearId: catalogYear.id },
+      },
+    });
+    assert.ok(math110rtc, "MATH 110 should be on the IT 2025 plan");
+
+    // Compute initial progress (should show 0 earned for Mathematics)
+    const { computeDegreeProgress } = await import("./degree-progress");
+    const initialProgress = await computeDegreeProgress(studentId);
+    assert.equal(initialProgress.earnedCredits, 0, "Initial earned credits should be 0");
+
+    // Mark MATH 110 as complete (no grade)
+    const result = await prisma.$transaction(async (tx) => {
+      return await saveProgressCore(tx, user.studentProfile!, {
+        standing: null,
+        courses: [
+          { courseId: math110.id, status: "complete" },
+        ],
+        slots: [],
+        confirmStart: false,
+      }, {});
+    });
+
+    assert.ok(result.success, "Save should succeed");
+
+    // Verify transcript entry was created with grade null
+    const entry = await prisma.transcriptEntry.findFirst({
+      where: { studentId, courseId: math110.id },
+    });
+    assert.ok(entry, "Transcript entry should exist");
+    assert.equal(entry.status, "COMPLETED", "Status should be COMPLETED");
+    assert.equal(entry.grade, null, "Grade should be null (not yet entered)");
+
+    // Compute progress again - earned credits should now be 4
+    const afterProgress = await computeDegreeProgress(studentId);
+    assert.equal(afterProgress.earnedCredits, 4, "Earned credits should be 4 (MATH 110 credits)");
+
+    console.log("✓ T-73: Course marked complete without grade counts toward earned credits");
+  } finally {
+    await prisma.transcriptEntry.deleteMany({ where: { studentId } });
+    await prisma.studentProfile.delete({ where: { id: studentId } });
+    await prisma.user.delete({ where: { id: user.id } });
+  }
+});

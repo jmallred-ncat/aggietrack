@@ -9,9 +9,9 @@ test("meetsMinimumGrade: null minGrade allows any grade", () => {
   assert.equal(meetsMinimumGrade(null, null), true);
 });
 
-test("meetsMinimumGrade: null actualGrade fails any minimum", () => {
-  assert.equal(meetsMinimumGrade(null, Grade.C), false);
-  assert.equal(meetsMinimumGrade(null, Grade.D), false);
+test("meetsMinimumGrade: null actualGrade (completed but not graded) meets any minimum optimistically", () => {
+  assert.equal(meetsMinimumGrade(null, Grade.C), true, "null grade should meet C minimum");
+  assert.equal(meetsMinimumGrade(null, Grade.D), true, "null grade should meet D minimum");
 });
 
 test("meetsMinimumGrade: grades must meet or exceed minimum", () => {
@@ -43,7 +43,7 @@ test("F, W, and I do not earn degree credit even when a group has no minimum", (
   assert.equal(earnsDegreeCredit(Grade.F), false);
   assert.equal(earnsDegreeCredit(Grade.W), false);
   assert.equal(earnsDegreeCredit(Grade.I), false);
-  assert.equal(earnsDegreeCredit(null), false);
+  assert.equal(earnsDegreeCredit(null), true, "null grade (completed but not graded) earns credit");
   assert.equal(earnsDegreeCredit(Grade.D), true);
   assert.equal(earnsDegreeCredit(Grade.P), true);
   assert.equal(meetsMinimumGrade(Grade.F, null), true);

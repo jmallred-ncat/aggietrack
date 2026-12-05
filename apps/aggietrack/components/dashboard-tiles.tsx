@@ -44,6 +44,7 @@ export function DashboardTiles({
                         max={totalCredits}
                         label={`${percentage}%`}
                         labelClassName="text-2xl font-semibold tabular-nums"
+                        aria-label={`Degree completion: ${earnedCredits} of ${totalCredits} credits, ${percentage} percent`}
                     />
                 </div>
                 <p className="text-center text-xs leading-tight text-muted-foreground">

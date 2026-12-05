@@ -159,7 +159,8 @@ export function fixtureSummary(id: TranscriptFixtureId) {
     for (const group of byCourse.values()) {
         const earning = group.filter((attempt) => attempt.status === TranscriptStatus.COMPLETED && earnsDegreeCredit(attempt.grade));
         if (earning.length === 0) continue;
-        earnedCredits += earning[earning.length - 1]!.credits;
+        const best = earning[earning.length - 1]!;
+        earnedCredits += best.credits;
         completedCourses += 1;
     }
 

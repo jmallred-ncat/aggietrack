@@ -322,22 +322,22 @@ const CourseCard = memo(function CourseCard({
     );
 
     return <Card className="not-typeset">
-        <div className={cn("flex flex-1 flex-col", blockedByPrerequisites && "opacity-60")}>
+        <div className={cn("flex flex-1 flex-col", blockedByPrerequisites && "[&_.muted-when-unavailable]:text-muted-foreground/75")}>
             <CardHeader>
                 <div className="flex w-full items-center justify-between gap-2">
-                    <Badge className="font-mono">{course.subject} {course.number}</Badge>
-                    <span className="flex items-center gap-2">
+                    <Badge className={cn("font-mono", blockedByPrerequisites && "opacity-60")}>{course.subject} {course.number}</Badge>
+                    <span className={cn("flex items-center gap-2", blockedByPrerequisites && "opacity-60")}>
                         {hasRequirements && <PrerequisiteMark />}
                         <CourseKindIcon lab={course.isLab} />
                     </span>
                 </div>
-                <CardTitle className="line-clamp-2">{course.title}</CardTitle>
-                <CardDescription className="text-xs">
+                <CardTitle className={cn("line-clamp-2", blockedByPrerequisites && "muted-when-unavailable")}>{course.title}</CardTitle>
+                <CardDescription className={cn("text-xs", blockedByPrerequisites && "muted-when-unavailable")}>
                     {course.credits} {pluralize("Credit", course.credits)} • {convertCourseOfferedIn(course.offeredIn, true)}
                 </CardDescription>
             </CardHeader>
             <CardContent className="flex-1 mt-2">
-                <p className="line-clamp-2 text-sm text-muted-foreground">{course.description}</p>
+                <p className={cn("line-clamp-2 text-sm text-muted-foreground", blockedByPrerequisites && "muted-when-unavailable")}>{course.description}</p>
                 {needsAdvisorReview && <AdvisorReviewNotice className="mt-3" />}
             </CardContent>
         </div>
@@ -383,7 +383,7 @@ const CourseCard = memo(function CourseCard({
                 </DialogContent>
             </Dialog>
 
-            <div className={cn("flex min-w-0 flex-1", blockedByPrerequisites && "opacity-60")}>
+            <div className="flex min-w-0 flex-1">
                 {addButton()}
             </div>
         </CardFooter>
@@ -486,19 +486,18 @@ function AddToPlannerButton({
     }
 
     if (needsAdvisorReview || blockedByPrerequisites || terms.length === 0) {
+        const reason = needsAdvisorReview
+            ? ADVISOR_REVIEW_PREREQUISITES
+            : blockedByPrerequisites
+                ? `Prerequisites for ${label} have not been completed`
+                : "";
         return (
             <Button
                 variant="secondary"
                 className="w-full flex-1"
                 size="sm"
                 disabled
-                aria-label={
-                    needsAdvisorReview
-                        ? ADVISOR_REVIEW_PREREQUISITES
-                        : blockedByPrerequisites
-                            ? `Prerequisites for ${label} have not been completed`
-                            : "Add to Plan"
-                }
+                aria-label={reason ? `Add to Plan: ${reason}` : "Add to Plan"}
             >
                 Add to Plan
             </Button>
