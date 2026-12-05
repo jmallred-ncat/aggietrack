@@ -97,6 +97,7 @@ export default function () {
   const signInApiRes = http.post(`${BASE_URL}/api/auth/sign-in/email`, signInPayload, {
     headers: {
       'Content-Type': 'application/json',
+      'Origin': BASE_URL, // Required by better-auth for CORS
       'Cookie': Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; '),
     },
     tags: { page: 'sign_in_api' },
