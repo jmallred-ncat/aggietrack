@@ -203,6 +203,25 @@ async function seedLoadTestStudents() {
               },
             });
           }
+
+          // Add 2-4 completed transcript courses (like test students)
+          const transcriptCount = 2 + (i % 3); // 2, 3, or 4 courses
+          const completedCourses = courses.slice(courseCount, courseCount + transcriptCount);
+          const baseDate = new Date("2024-08-15");
+          
+          for (let j = 0; j < transcriptCount; j++) {
+            await tx.transcriptEntry.create({
+              data: {
+                studentId: profile.id,
+                courseId: completedCourses[j].id,
+                credits: completedCourses[j].credits,
+                grade: "B", // Passing grade
+                status: "COMPLETE",
+                source: "NCAT",
+                createdAt: new Date(baseDate.getTime() + j * 86400000), // 1 day apart
+              },
+            });
+          }
         })
       );
     }
