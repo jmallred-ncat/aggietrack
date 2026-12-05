@@ -1,0 +1,229 @@
+name: Load Test Smoke (Debug)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/load-test-smoke.yml'
+      - 'load-test/**'
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: aggietrack_loadtest
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.5.1'
+          run_install: false
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: pnpm turbo run generate --filter=aggietrack
+
+      - name: Run database migrations
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+        run: pnpm prisma migrate deploy
+
+      - name: Seed base data
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+        run: pnpm prisma db seed
+
+      - name: Generate random password
+        id: gen-password
+        run: |
+          PASSWORD=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-24)
+          echo "::add-mask::$PASSWORD"
+          echo "password=$PASSWORD" >> $GITHUB_OUTPUT
+
+      - name: Seed load test students
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
+        run: pnpm tsx load-test-seed.ts
+
+      - name: Build application
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+          BETTER_AUTH_URL: http://localhost:3000
+        run: pnpm build
+
+      - name: Start application
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+          BETTER_AUTH_URL: http://localhost:3000
+          NODE_ENV: production
+          PORT: 3000
+        run: |
+          echo "Node version: $(node --version)"
+          echo "Testing Map.groupBy availability..."
+          node -e "console.log('Map.groupBy is', typeof Map.groupBy)"
+          pnpm start > server.log 2>&1 &
+          APP_PID=$!
+          echo "APP_PID=$APP_PID" >> $GITHUB_ENV
+          sleep 5
+          
+          for i in {1..30}; do
+            if curl -f http://localhost:3000 > /dev/null 2>&1; then
+              echo "✓ App ready after ${i}s"
+              break
+            fi
+            if [ $i -eq 30 ]; then
+              echo "✗ App failed to start after 30s"
+              cat server.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: Install k6
+        run: |
+          curl -L https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xvz
+          sudo mv k6-v0.54.0-linux-amd64/k6 /usr/local/bin/
+
+      - name: Run k6 smoke test
+        working-directory: apps/aggietrack
+        env:
+          BASE_URL: http://localhost:3000
+          LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
+        run: |
+          echo "Running smoke test with 2 VUs for 1 minute..."
+          k6 run --out json=smoke-results.json ../../load-test/k6-smoke.js &
+          K6_PID=$!
+          
+          # Let k6 run while monitoring server logs
+          sleep 65
+          wait $K6_PID
+          EXIT_CODE=$?
+          
+          echo "Smoke test exit code: $EXIT_CODE"
+          echo ""
+          echo "=== Server Error Lines (⨯ markers) ==="
+          grep "⨯" server.log || echo "No ⨯ error markers found"
+          echo ""
+          echo "=== Server logs (last 300 lines) ==="
+          tail -300 server.log
+          exit $EXIT_CODE
+
+      - name: Parse smoke test results
+        if: always()
+        working-directory: apps/aggietrack
+        run: |
+          if [ ! -f smoke-results.json ]; then
+            echo "No results file found"
+            exit 0
+          fi
+          
+          node --input-type=module -e "
+          import { createReadStream } from 'fs';
+          import { createInterface } from 'readline';
+          
+          const rl = createInterface({
+            input: createReadStream('smoke-results.json'),
+            crlfDelay: Infinity
+          });
+          
+          const metrics = {
+            dashboard: { p95: 0, failures: 0, successes: 0 },
+            planner: { p95: 0, failures: 0, successes: 0 },
+            courses: { p95: 0, failures: 0, successes: 0 },
+            progress: { p95: 0, failures: 0, successes: 0 },
+            sign_in_api: { p95: 0, failures: 0, successes: 0 }
+          };
+          let totalRequests = 0;
+          let totalFailures = 0;
+          
+          for await (const line of rl) {
+            try {
+              const data = JSON.parse(line);
+              const page = data.data?.tags?.page;
+              
+              if (data.type === 'Point' && data.metric === 'http_req_duration' && page && metrics[page]) {
+                metrics[page].p95 = Math.max(metrics[page].p95, data.data.value);
+              }
+              
+              if (data.type === 'Point' && data.metric === 'http_req_failed' && page && metrics[page]) {
+                totalRequests++;
+                if (data.data.value > 0) {
+                  metrics[page].failures++;
+                  totalFailures++;
+                } else {
+                  metrics[page].successes++;
+                }
+              }
+            } catch {}
+          }
+          
+          console.log('## Smoke Test Results');
+          console.log('');
+          console.log('| Page | p95 (ms) | Success | Failed | Rate |');
+          console.log('|------|----------|---------|--------|------|');
+          
+          for (const [page, m] of Object.entries(metrics)) {
+            const total = m.successes + m.failures;
+            const rate = total > 0 ? ((m.successes / total) * 100).toFixed(1) : '0.0';
+            console.log(\`| \${page} | \${m.p95.toFixed(0)} | \${m.successes} | \${m.failures} | \${rate}% |\`);
+          }
+          
+          const failureRate = totalRequests > 0 ? ((totalFailures / totalRequests) * 100).toFixed(2) : '0.00';
+          console.log('');
+          console.log(\`**Overall:** \${totalRequests} requests, \${totalFailures} failed (\${failureRate}%)\`);
+          "
+
+      - name: Upload smoke test results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-results
+          path: |
+            apps/aggietrack/smoke-results.json
+            apps/aggietrack/server.log
+          retention-days: 30

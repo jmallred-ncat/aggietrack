@@ -136,6 +136,73 @@ Required secrets in Vercel:
 
 See `apps/aggietrack/.env.example` for complete list and descriptions.
 
+## Load Testing
+
+The repository includes a comprehensive load test workflow that simulates 500 concurrent users accessing the application. This test runs entirely on GitHub Actions infrastructure with no external dependencies.
+
+### Running the Load Test
+
+**Via GitHub Actions UI:**
+1. Go to the **Actions** tab in GitHub
+2. Select **Load Test (500 Concurrent Users)** from the workflow list
+3. Click **Run workflow**
+4. Wait ~20 minutes for completion
+5. View results in the job summary
+
+**What the Test Does:**
+
+The load test simulates real-world usage by 500 students, each:
+1. Signing in with their own account
+2. Loading the Dashboard page
+3. Loading the Planner page
+4. Loading the Courses page
+5. Loading the Progress page
+6. Waiting with think time (1-3 seconds) between actions
+
+**Test Profile:**
+- Ramp-up: 0 → 50 → 100 → 250 → 500 users over 5 minutes
+- Hold: 500 concurrent users for 10 minutes
+- Ramp-down: 500 → 0 over 2 minutes
+- Total duration: ~17 minutes
+
+**Performance Thresholds:**
+- Each page: p95 response time < 5 seconds
+- Planner saves: p95 response time < 15 seconds (if tested)
+- HTTP failures: 0%
+
+### Test Environment
+
+The load test uses:
+- **Database:** Local PostgreSQL 16 container (throwaway, no persistent data)
+- **App Server:** GitHub-hosted ubuntu-latest runner
+- **Load Generator:** k6 running on the same runner
+- **Test Data:** 500 fictional student accounts with plans (generated during test setup)
+
+### Important Limitations
+
+**This test measures application performance on a CI runner, NOT production hosting capacity:**
+
+1. **Single-machine architecture:** The database, application server, and load generator all run on a single GitHub Actions runner (typically 2 CPUs, ~7 GB RAM)
+2. **Not representative of production:** Vercel and Neon infrastructure have different characteristics than the test environment
+3. **Synthetic load only:** The test uses fictional data and scripted interactions, not real user behavior
+4. **No network latency:** All components are on localhost
+
+**Use this test to:**
+- Verify the application handles concurrent requests without crashes
+- Identify performance regressions in code changes
+- Provide evidence for NFR-9 (500 concurrent users) in academic reports
+
+**Do NOT use this test to:**
+- Predict production performance on Vercel/Neon
+- Estimate hosting costs or capacity
+- Compare against benchmarks from other systems
+
+### Test Artifacts
+
+After each run, the following artifacts are available for 30 days:
+- `load-test-results.json` - Full k6 metrics output
+- `parsed-results.json` - Processed summary statistics
+
 ## Automated Backups
 
 The repository includes a GitHub Actions workflow for nightly database backups:
