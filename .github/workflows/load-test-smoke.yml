@@ -66,6 +66,12 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
         run: pnpm prisma migrate deploy
 
+      - name: Seed base data
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+        run: pnpm prisma db seed
+
       - name: Generate random password
         id: gen-password
         run: |
