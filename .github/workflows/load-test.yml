@@ -160,12 +160,12 @@ jobs:
           import { createInterface } from 'readline';
           
           const metrics = {
-            dashboard: [],
-            planner: [],
-            courses: [],
-            progress: [],
-            failures: 0,
-            total_requests: 0
+            dashboard: { durations: [], failures: 0, total: 0, statuses: {} },
+            planner: { durations: [], failures: 0, total: 0, statuses: {} },
+            courses: { durations: [], failures: 0, total: 0, statuses: {} },
+            progress: { durations: [], failures: 0, total: 0, statuses: {} },
+            overall_failures: 0,
+            overall_requests: 0
           };
           
           const rl = createInterface({
@@ -177,17 +177,35 @@ jobs:
             if (!line.trim()) continue;
             try {
               const data = JSON.parse(line);
-              if (data.type === 'Point' && data.metric === 'http_req_duration' && data.data.tags.page) {
-                const page = data.data.tags.page;
-                if (metrics[page]) {
-                  metrics[page].push(data.data.value);
+              const page = data.data?.tags?.page;
+              
+              // Track duration for page requests
+              if (data.type === 'Point' && data.metric === 'http_req_duration' && page && metrics[page]) {
+                metrics[page].durations.push(data.data.value);
+                metrics[page].total++;
+              }
+              
+              // Track failures by page
+              if (data.type === 'Point' && data.metric === 'http_req_failed' && page && metrics[page]) {
+                if (data.data.value > 0) {
+                  metrics[page].failures++;
                 }
               }
+              
+              // Track status codes by page
+              if (data.type === 'Point' && data.metric === 'http_req_duration' && page && metrics[page]) {
+                const status = data.data.tags.status;
+                if (status) {
+                  metrics[page].statuses[status] = (metrics[page].statuses[status] || 0) + 1;
+                }
+              }
+              
+              // Overall tracking
               if (data.type === 'Point' && data.metric === 'http_req_failed' && data.data.value > 0) {
-                metrics.failures++;
+                metrics.overall_failures++;
               }
               if (data.type === 'Point' && data.metric === 'http_reqs') {
-                metrics.total_requests++;
+                metrics.overall_requests++;
               }
             } catch (e) {
               // Skip malformed lines
@@ -208,12 +226,32 @@ jobs:
           }
           
           const results = {
-            dashboard: getStats(metrics.dashboard),
-            planner: getStats(metrics.planner),
-            courses: getStats(metrics.courses),
-            progress: getStats(metrics.progress),
-            failures: metrics.failures,
-            total_requests: metrics.total_requests
+            dashboard: { 
+              ...getStats(metrics.dashboard.durations), 
+              failures: metrics.dashboard.failures,
+              total: metrics.dashboard.total,
+              statuses: metrics.dashboard.statuses
+            },
+            planner: { 
+              ...getStats(metrics.planner.durations), 
+              failures: metrics.planner.failures,
+              total: metrics.planner.total,
+              statuses: metrics.planner.statuses
+            },
+            courses: { 
+              ...getStats(metrics.courses.durations), 
+              failures: metrics.courses.failures,
+              total: metrics.courses.total,
+              statuses: metrics.courses.statuses
+            },
+            progress: { 
+              ...getStats(metrics.progress.durations), 
+              failures: metrics.progress.failures,
+              total: metrics.progress.total,
+              statuses: metrics.progress.statuses
+            },
+            failures: metrics.overall_failures,
+            total_requests: metrics.overall_requests
           };
           
           console.log(JSON.stringify(results, null, 2));
@@ -237,8 +275,8 @@ jobs:
           
           echo "**Page Performance (p95 < 5000ms threshold):**" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Page | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Requests | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|------|----------|----------|----------|----------|----------|----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Page | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Requests | Failures | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|----------|----------|----------|----------|----------|----------|----------|--------|" >> $GITHUB_STEP_SUMMARY
           
           if [ -f parsed-results.json ]; then
             node --input-type=module -e "
@@ -248,22 +286,23 @@ jobs:
             const pages = ['dashboard', 'planner', 'courses', 'progress'];
             for (const page of pages) {
               const stats = results[page];
-              if (!stats) {
-                console.log(\`| \${page} | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ No data |\`);
+              if (!stats || !stats.count) {
+                console.log(\`| \${page} | N/A | N/A | N/A | N/A | N/A | 0 | 0 | ⚠️ No data |\`);
                 continue;
               }
               
-              const p95 = Math.round(stats.p95);
-              const status = p95 < 5000 ? '✅ PASS' : '❌ FAIL';
+              const p95 = Math.round(stats.p95 || 0);
+              const failPct = stats.total > 0 ? ((stats.failures / stats.total) * 100).toFixed(1) : '0.0';
+              const status = stats.failures === 0 && p95 < 5000 ? '✅ PASS' : '❌ FAIL';
               
-              console.log(\`| \${page} | \${Math.round(stats.p50)} | \${Math.round(stats.p90)} | \${p95} | \${Math.round(stats.p99)} | \${Math.round(stats.max)} | \${stats.count} | \${status} |\`);
+              console.log(\`| \${page} | \${Math.round(stats.p50 || 0)} | \${Math.round(stats.p90 || 0)} | \${p95} | \${Math.round(stats.p99 || 0)} | \${Math.round(stats.max || 0)} | \${stats.total} | \${stats.failures} (\${failPct}%) | \${status} |\`);
             }
             " >> $GITHUB_STEP_SUMMARY
           else
-            echo "| dashboard | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
-            echo "| planner | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
-            echo "| courses | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
-            echo "| progress | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| dashboard | N/A | N/A | N/A | N/A | N/A | 0 | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| planner | N/A | N/A | N/A | N/A | N/A | 0 | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| courses | N/A | N/A | N/A | N/A | N/A | 0 | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| progress | N/A | N/A | N/A | N/A | N/A | 0 | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
           fi
           
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -277,6 +316,16 @@ jobs:
             console.log(\`- Failed Requests: \${results.failures || 0}\`);
             const failureRate = results.total_requests > 0 ? ((results.failures || 0) / results.total_requests * 100).toFixed(2) : '0.00';
             console.log(\`- Failure Rate: \${failureRate}%\`);
+            console.log(\`\`);
+            console.log(\`**Per-Page Status Codes:**\`);
+            const pages = ['dashboard', 'planner', 'courses', 'progress'];
+            for (const page of pages) {
+              const stats = results[page];
+              if (stats && stats.statuses && Object.keys(stats.statuses).length > 0) {
+                const statusStr = Object.entries(stats.statuses).map(([code, count]) => \`\${code}(\${count})\`).join(', ');
+                console.log(\`- \${page}: \${statusStr}\`);
+              }
+            }
             " >> $GITHUB_STEP_SUMMARY
           else
             echo "- Total Requests: N/A" >> $GITHUB_STEP_SUMMARY

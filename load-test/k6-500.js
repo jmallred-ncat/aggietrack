@@ -6,6 +6,7 @@ const failureRate = new Rate('http_req_failed');
 
 export const options = {
   stages: [
+    { duration: '1m', target: 5 },    // Smoke test: 5 users for 1 minute
     { duration: '1m', target: 50 },   // Ramp up to 50 users
     { duration: '1m', target: 100 },  // Ramp to 100 users
     { duration: '2m', target: 250 },  // Ramp to 250 users
@@ -51,18 +52,30 @@ function extractSessionCookie(response) {
   return null;
 }
 
+let failureCount = 0;
+const MAX_LOGGED_FAILURES = 10;
+
+function logFailure(name, response, email) {
+  if (failureCount < MAX_LOGGED_FAILURES) {
+    failureCount++;
+    const bodyPreview = response.body ? String(response.body).substring(0, 200).replace(/\s+/g, ' ') : '(empty)';
+    console.log(`FAILURE #${failureCount} [${name}] user=${email} status=${response.status} url=${response.url} body="${bodyPreview}"`);
+  }
+}
+
 export default function () {
   const email = getStudentEmail();
   
   // Step 1: Get the sign-in page (to establish a session)
   let signInRes = http.get(`${BASE_URL}/sign-in`, {
     tags: { page: 'sign_in_page' },
+    redirects: 5,
   });
   
   failureRate.add(signInRes.status !== 200);
   
   if (signInRes.status !== 200) {
-    console.error(`Sign-in page failed for ${email}: ${signInRes.status}`);
+    logFailure('sign-in page', signInRes, email);
     return;
   }
 
@@ -87,12 +100,13 @@ export default function () {
       'Cookie': Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; '),
     },
     tags: { page: 'sign_in_api' },
+    redirects: 0, // Don't follow redirects on API endpoint
   });
 
   failureRate.add(signInApiRes.status !== 200);
 
   if (signInApiRes.status !== 200) {
-    console.error(`Sign-in API failed for ${email}: ${signInApiRes.status}`);
+    logFailure('sign-in API', signInApiRes, email);
     return;
   }
 
@@ -121,12 +135,18 @@ export default function () {
   const dashboardRes = http.get(`${BASE_URL}/student`, {
     headers,
     tags: { page: 'dashboard' },
+    redirects: 5,
   });
 
   check(dashboardRes, {
     'dashboard loaded': (r) => r.status === 200,
   });
-  failureRate.add(dashboardRes.status !== 200);
+  if (dashboardRes.status !== 200) {
+    logFailure('dashboard', dashboardRes, email);
+    failureRate.add(true);
+  } else {
+    failureRate.add(false);
+  }
 
   sleep(1 + Math.random() * 2);
 
@@ -134,12 +154,18 @@ export default function () {
   const plannerRes = http.get(`${BASE_URL}/student/planner`, {
     headers,
     tags: { page: 'planner' },
+    redirects: 5,
   });
 
   check(plannerRes, {
     'planner loaded': (r) => r.status === 200,
   });
-  failureRate.add(plannerRes.status !== 200);
+  if (plannerRes.status !== 200) {
+    logFailure('planner', plannerRes, email);
+    failureRate.add(true);
+  } else {
+    failureRate.add(false);
+  }
 
   sleep(1 + Math.random() * 2);
 
@@ -147,12 +173,18 @@ export default function () {
   const coursesRes = http.get(`${BASE_URL}/student/courses`, {
     headers,
     tags: { page: 'courses' },
+    redirects: 5,
   });
 
   check(coursesRes, {
     'courses loaded': (r) => r.status === 200,
   });
-  failureRate.add(coursesRes.status !== 200);
+  if (coursesRes.status !== 200) {
+    logFailure('courses', coursesRes, email);
+    failureRate.add(true);
+  } else {
+    failureRate.add(false);
+  }
 
   sleep(1 + Math.random() * 2);
 
@@ -160,28 +192,17 @@ export default function () {
   const progressRes = http.get(`${BASE_URL}/student/progress`, {
     headers,
     tags: { page: 'progress' },
+    redirects: 5,
   });
 
   check(progressRes, {
     'progress loaded': (r) => r.status === 200,
   });
-  failureRate.add(progressRes.status !== 200);
-
-  sleep(1 + Math.random() * 2);
-
-  // Optional: Attempt a planner save (if feasible)
-  // This is a simplified version - actual implementation may vary
-  // We'll attempt to fetch planner data and simulate an add
-  const plannerDataRes = http.get(`${BASE_URL}/api/planner/current`, {
-    headers,
-    tags: { page: 'planner_data' },
-  });
-
-  if (plannerDataRes.status === 200) {
-    // Simulate adding/removing a course (placeholder)
-    // In reality, we'd need to parse the response and make a valid mutation
-    // For now, just measure the read operation
-    sleep(1);
+  if (progressRes.status !== 200) {
+    logFailure('progress', progressRes, email);
+    failureRate.add(true);
+  } else {
+    failureRate.add(false);
   }
 
   sleep(1 + Math.random() * 2);
