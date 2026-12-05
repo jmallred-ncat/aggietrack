@@ -271,7 +271,11 @@ export function CourseAttempts({
                     }
 
                     toast.success(message.title, { description: message.description });
-                    onUpdate?.();
+                    
+                    setTimeout(() => {
+                        onUpdate?.();
+                        router.refresh();
+                    }, 0);
                 });
             },
             (save) => {

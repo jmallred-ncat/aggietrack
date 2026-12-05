@@ -218,9 +218,18 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
     }
 
     const fault = await nextPlannerWriteFault(profile.id);
+    const deadline = Date.now() + 15_000;
     await waitForPlannerFault(fault);
+    
+    if (Date.now() >= deadline) {
+        return { success: false as const, error: draftLockedMessage };
+    }
+    
     try {
         const saved = await prisma.$transaction(async (tx) => {
+            if (Date.now() >= deadline) {
+                throw new PlannerWriteFailed();
+            }
             const plannedTerm = plan ?? await tx.plannedTerm.create({
                 data: { studentId: profile.id, termId },
                 select: { id: true },
@@ -317,9 +326,18 @@ export async function removePlannedCourse(plannedCourseId: string, expectedRevis
     }
 
     const fault = await nextPlannerWriteFault(profile.id);
+    const deadline = Date.now() + 15_000;
     await waitForPlannerFault(fault);
+    
+    if (Date.now() >= deadline) {
+        return { success: false as const, error: draftLockedMessage };
+    }
+    
     try {
         const removed = await prisma.$transaction(async (tx) => {
+            if (Date.now() >= deadline) {
+                throw new PlannerWriteFailed();
+            }
             const claimed = await claimDraftPlan(
                 (args) => tx.plannedTerm.updateMany(args),
                 {
