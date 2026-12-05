@@ -190,20 +190,13 @@ export default function PlanEditor({
         success: string,
         apply?: (result: T & { success: true }) => void,
     ) {
-        startTransition(async () => {
-            const outcome = await finishPlanSave(action, { onLate: () => router.refresh() });
-            if (outcome.status === "violations") {
-                const notices = announcePlanViolations(outcome.violations);
-                for (const message of notices.sonner) sonner.error(message);
-                if (notices.alert.length > 0) {
-                    setViolationTitle("Requirement not met");
-                    setViolations(notices.alert);
-                } else {
-                    setViolations([]);
-                }
-                return;
-            }
+        // Don't wrap the timeout check in startTransition - we want the error to show immediately
+        const savePromise = finishPlanSave(action, { onLate: () => router.refresh() });
+        
+        // Start the transition but handle timeout errors outside it
+        void savePromise.then((outcome) => {
             if (outcome.status === "failed") {
+                // Show error immediately, outside transition
                 setViolations([]);
                 sonner.error(outcome.message || (
                     success.endsWith("removed")
@@ -213,17 +206,33 @@ export default function PlanEditor({
                 router.refresh();
                 return;
             }
-            apply?.(outcome.result as T & { success: true });
-            if (outcome.result.violations && outcome.result.violations.length > 0) {
-                setViolationTitle("Requirement not met");
-                setViolations(outcome.result.violations);
-            } else {
-                setViolations([]);
-                sonner.success(success);
-            }
-            setQuery("");
-            setResultsOpen(false);
-            router.refresh();
+            
+            // Handle success and violations inside transition for smooth UI updates
+            startTransition(() => {
+                if (outcome.status === "violations") {
+                    const notices = announcePlanViolations(outcome.violations);
+                    for (const message of notices.sonner) sonner.error(message);
+                    if (notices.alert.length > 0) {
+                        setViolationTitle("Requirement not met");
+                        setViolations(notices.alert);
+                    } else {
+                        setViolations([]);
+                    }
+                    return;
+                }
+                
+                apply?.(outcome.result as T & { success: true });
+                if (outcome.result.violations && outcome.result.violations.length > 0) {
+                    setViolationTitle("Requirement not met");
+                    setViolations(outcome.result.violations);
+                } else {
+                    setViolations([]);
+                    sonner.success(success);
+                }
+                setQuery("");
+                setResultsOpen(false);
+                router.refresh();
+            });
         });
     }
 

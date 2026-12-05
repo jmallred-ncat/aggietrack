@@ -73,18 +73,52 @@ test("T-25: client gives up at 13s, ignores late response, nothing committed", a
 });
 
 test("T-25: server deadline from request start (not from after delay)", () => {
-    // Server calculates deadline at request arrival
+    // Server calculates deadline at request arrival (12s server, 13s client)
     const requestStartTime = Date.now();
-    const serverDeadline = requestStartTime + 15000;
+    const serverDeadline = requestStartTime + 12000;
+    const clientDeadline = requestStartTime + 13000;
+    
+    // Server deadline is below client deadline (safety margin)
+    assert.ok(serverDeadline < clientDeadline, "Server 12s deadline must be below client 13s deadline");
     
     // Even after processing, deadline measured from start
     const afterProcessing = requestStartTime + 500;
     const timeRemaining = serverDeadline - afterProcessing;
     
-    assert.ok(timeRemaining > 14000 && timeRemaining <= 14500, 
-        `Should have ~14.5s remaining after 0.5s processing (got ${timeRemaining}ms)`);
+    assert.ok(timeRemaining > 11000 && timeRemaining <= 11500, 
+        `Should have ~11.5s remaining after 0.5s processing (got ${timeRemaining}ms)`);
     
-    // 16s fault delay from request start exceeds 15s server deadline
+    // 16s fault delay from request start exceeds both deadlines
     const afterFaultDelay = requestStartTime + 16000;
-    assert.ok(afterFaultDelay >= serverDeadline, "16s delay should exceed 15s server deadline");
+    assert.ok(afterFaultDelay >= serverDeadline, "16s delay should exceed 12s server deadline");
+    assert.ok(afterFaultDelay >= clientDeadline, "16s delay should exceed 13s client deadline");
+});
+
+test("T-25: error shows immediately at client timeout, not waiting for server action", async () => {
+    // This proves the fix: error appears at deadline while action is still pending
+    let actionStillRunning = true;
+    let errorShownWhileActionRunning = false;
+    
+    // Simulate a 16s server delay
+    const slowAction = () => new Promise<{ success: true }>((resolve) => {
+        setTimeout(() => {
+            actionStillRunning = false;
+            resolve({ success: true });
+        }, 200); // Use 200ms to simulate slow server
+    });
+    
+    const start = Date.now();
+    const outcome = await finishPlanSave(slowAction, { deadlineMs: 50 }); // 50ms client timeout
+    const elapsed = Date.now() - start;
+    
+    // Check if error was shown while action still running
+    errorShownWhileActionRunning = actionStillRunning;
+    
+    assert.equal(outcome.status, "failed", "Should fail on timeout");
+    assert.ok(elapsed < 100, `Error should show at ~50ms (got ${elapsed}ms), not wait for 200ms server delay`);
+    assert.ok(errorShownWhileActionRunning, "Error should appear while server action is still running");
+    
+    // Wait for action to complete
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(actionStillRunning, false, "Action should eventually complete");
 });

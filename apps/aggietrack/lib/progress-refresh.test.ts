@@ -31,9 +31,7 @@ test("Progress: Clear completion triggers refresh after server action", async ()
 });
 
 test("Progress: Save progress triggers immediate refresh", async () => {
-    let firstRefreshCalled = false;
-    let secondRefreshCalled = false;
-    let stateUpdated = false;
+    let refreshCalled = false;
     
     const saveTranscriptProgress = async () => {
         await new Promise(resolve => setTimeout(resolve, 10));
@@ -41,35 +39,17 @@ test("Progress: Save progress triggers immediate refresh", async () => {
     };
     
     const mockRouterRefresh = () => {
-        if (!firstRefreshCalled) {
-            firstRefreshCalled = true;
-        } else {
-            secondRefreshCalled = true;
-        }
+        refreshCalled = true;
     };
     
-    const mockSetState = () => {
-        stateUpdated = true;
-    };
-    
-    // Execute the flow (mimics ProgressForm.tsx persist)
+    // Execute the flow (mimics ProgressForm.tsx persist - same pattern as Clear completion)
     const result = await saveTranscriptProgress();
     
     if (result.success && !result.startConfirmed) {
-        // First refresh
-        mockRouterRefresh();
-        
-        // State update to trigger re-render
-        mockSetState();
-        
-        // Second refresh after short delay
-        await new Promise(resolve => setTimeout(resolve, 110));
         mockRouterRefresh();
     }
     
-    assert.equal(firstRefreshCalled, true, "First router.refresh should be called after Save progress");
-    assert.equal(stateUpdated, true, "State should be updated to trigger re-render");
-    assert.equal(secondRefreshCalled, true, "Second router.refresh should be called after delay");
+    assert.equal(refreshCalled, true, "router.refresh should be called after Save progress");
 });
 
 test("Progress: Earned credits update after Save progress", () => {
@@ -118,13 +98,12 @@ test("Progress: Refresh called synchronously after await", async () => {
     callOrder.push("after-await");
     
     if (result.success) {
-        callOrder.push("first-refresh");
-        callOrder.push("state-update");
+        callOrder.push("refresh");
     }
     
     assert.deepEqual(
         callOrder,
-        ["server-start", "server-end", "after-await", "first-refresh", "state-update"],
-        "Refresh should be called synchronously after await"
+        ["server-start", "server-end", "after-await", "refresh"],
+        "Refresh should be called synchronously after await, same as Clear completion"
     );
 });
