@@ -1,0 +1,291 @@
+name: Load Test (500 Concurrent Users)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/load-test.yml'
+      - 'load-test/**'
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: aggietrack_loadtest
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.5.1'
+          run_install: false
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        working-directory: apps/aggietrack
+        run: pnpm prisma generate
+
+      - name: Run database migrations
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+        run: pnpm prisma migrate deploy
+
+      - name: Seed catalog data
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+        run: pnpm prisma db seed
+
+      - name: Seed load test students
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          LOAD_TEST_PASSWORD: LoadTest2026!
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+        run: |
+          echo "Seeding 500 load test students..."
+          node --import tsx load-test/seed-load-test.ts
+
+      - name: Build application
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+          BETTER_AUTH_URL: http://localhost:3000
+        run: pnpm build
+
+      - name: Start application
+        working-directory: apps/aggietrack
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+          BETTER_AUTH_URL: http://localhost:3000
+          PORT: 3000
+        run: |
+          pnpm start &
+          APP_PID=$!
+          echo "APP_PID=$APP_PID" >> $GITHUB_ENV
+          
+          # Wait for app to be healthy
+          echo "Waiting for application to start..."
+          for i in {1..60}; do
+            if curl -f http://localhost:3000 > /dev/null 2>&1; then
+              echo "Application is healthy!"
+              break
+            fi
+            if [ $i -eq 60 ]; then
+              echo "Application failed to start in 60 seconds"
+              exit 1
+            fi
+            echo "Waiting... ($i/60)"
+            sleep 1
+          done
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+
+      - name: Record runner specs
+        id: runner-specs
+        run: |
+          echo "cpu_count=$(nproc)" >> $GITHUB_OUTPUT
+          echo "memory_mb=$(free -m | awk '/^Mem:/{print $2}')" >> $GITHUB_OUTPUT
+
+      - name: Get commit SHA
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Run k6 load test
+        id: k6-test
+        env:
+          BASE_URL: http://localhost:3000
+          LOAD_TEST_PASSWORD: LoadTest2026!
+        run: |
+          k6 run --out json=load-test-results.json load-test/k6-500.js
+        continue-on-error: true
+
+      - name: Parse k6 results
+        id: parse-results
+        run: |
+          # Extract metrics from k6 JSON output
+          node --input-type=module -e "
+          import { readFileSync } from 'fs';
+          
+          const data = readFileSync('load-test-results.json', 'utf8')
+            .trim()
+            .split('\n')
+            .filter(line => line.length > 0)
+            .map(line => JSON.parse(line));
+          
+          const metrics = data.filter(d => d.type === 'Point' && d.metric);
+          
+          function getStats(metricName, tags = {}) {
+            const points = metrics.filter(m => {
+              if (m.metric !== metricName) return false;
+              return Object.entries(tags).every(([k, v]) => m.data.tags[k] === v);
+            }).map(m => m.data.value);
+            
+            if (points.length === 0) return null;
+            
+            points.sort((a, b) => a - b);
+            const p50 = points[Math.floor(points.length * 0.5)];
+            const p90 = points[Math.floor(points.length * 0.9)];
+            const p95 = points[Math.floor(points.length * 0.95)];
+            const p99 = points[Math.floor(points.length * 0.99)];
+            const max = points[points.length - 1];
+            
+            return { p50, p90, p95, p99, max, count: points.length };
+          }
+          
+          const pages = ['dashboard', 'planner', 'courses', 'progress'];
+          const results = {};
+          
+          for (const page of pages) {
+            results[page] = getStats('http_req_duration', { page });
+          }
+          
+          const failed = metrics.filter(m => m.metric === 'http_req_failed' && m.data.value > 0).length;
+          const total = metrics.filter(m => m.metric === 'http_reqs').length;
+          
+          results.failures = failed;
+          results.total_requests = total;
+          
+          console.log(JSON.stringify(results, null, 2));
+          " > parsed-results.json
+
+      - name: Generate job summary
+        if: always()
+        env:
+          CPU_COUNT: ${{ steps.runner-specs.outputs.cpu_count }}
+          MEMORY_MB: ${{ steps.runner-specs.outputs.memory_mb }}
+          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          echo "# Load Test Results (500 Concurrent Users)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Test Configuration:**" >> $GITHUB_STEP_SUMMARY
+          echo "- Commit: \`$COMMIT_SHA\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Runner: ubuntu-latest (${CPU_COUNT} CPUs, ${MEMORY_MB} MB RAM)" >> $GITHUB_STEP_SUMMARY
+          echo "- Peak VUs: 500" >> $GITHUB_STEP_SUMMARY
+          echo "- Test Duration: ~17 minutes (ramp + hold + ramp-down)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "**Page Performance (p95 < 5000ms threshold):**" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Page | p50 (ms) | p90 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Requests | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|----------|----------|----------|----------|----------|----------|--------|" >> $GITHUB_STEP_SUMMARY
+          
+          if [ -f parsed-results.json ]; then
+            node --input-type=module -e "
+            import { readFileSync } from 'fs';
+            const results = JSON.parse(readFileSync('parsed-results.json', 'utf8'));
+            
+            const pages = ['dashboard', 'planner', 'courses', 'progress'];
+            for (const page of pages) {
+              const stats = results[page];
+              if (!stats) {
+                console.log(\`| \${page} | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ No data |\`);
+                continue;
+              }
+              
+              const p95 = Math.round(stats.p95);
+              const status = p95 < 5000 ? '✅ PASS' : '❌ FAIL';
+              
+              console.log(\`| \${page} | \${Math.round(stats.p50)} | \${Math.round(stats.p90)} | \${p95} | \${Math.round(stats.p99)} | \${Math.round(stats.max)} | \${stats.count} | \${status} |\`);
+            }
+            " >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| dashboard | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| planner | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| courses | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+            echo "| progress | N/A | N/A | N/A | N/A | N/A | 0 | ⚠️ Parse error |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Overall Metrics:**" >> $GITHUB_STEP_SUMMARY
+          
+          if [ -f parsed-results.json ]; then
+            node --input-type=module -e "
+            import { readFileSync } from 'fs';
+            const results = JSON.parse(readFileSync('parsed-results.json', 'utf8'));
+            console.log(\`- Total Requests: \${results.total_requests || 'N/A'}\`);
+            console.log(\`- Failed Requests: \${results.failures || 0}\`);
+            const failureRate = results.total_requests > 0 ? ((results.failures || 0) / results.total_requests * 100).toFixed(2) : '0.00';
+            console.log(\`- Failure Rate: \${failureRate}%\`);
+            " >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- Total Requests: N/A" >> $GITHUB_STEP_SUMMARY
+            echo "- Failed Requests: N/A" >> $GITHUB_STEP_SUMMARY
+            echo "- Failure Rate: N/A" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Thresholds:**" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Dashboard p95 < 5000ms" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Planner p95 < 5000ms" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Courses p95 < 5000ms" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Progress p95 < 5000ms" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ HTTP failure rate == 0%" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload k6 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-results
+          path: |
+            load-test-results.json
+            parsed-results.json
+          retention-days: 30
+
+      - name: Stop application
+        if: always()
+        run: |
+          if [ ! -z "${{ env.APP_PID }}" ]; then
+            kill ${{ env.APP_PID }} || true
+          fi
+
+      - name: Check test status
+        if: steps.k6-test.outcome == 'failure'
+        run: |
+          echo "Load test failed to meet thresholds"
+          exit 1
