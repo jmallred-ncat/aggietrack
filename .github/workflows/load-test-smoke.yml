@@ -133,13 +133,21 @@ jobs:
           LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
         run: |
           echo "Running smoke test with 2 VUs for 1 minute..."
-          k6 run --out json=smoke-results.json ../../load-test/k6-smoke.js
+          k6 run --out json=smoke-results.json ../../load-test/k6-smoke.js &
+          K6_PID=$!
+          
+          # Let k6 run while monitoring server logs
+          sleep 65
+          wait $K6_PID
           EXIT_CODE=$?
           
           echo "Smoke test exit code: $EXIT_CODE"
           echo ""
-          echo "=== Server logs (last 200 lines) ==="
-          tail -200 server.log
+          echo "=== Server Error Lines (⨯ markers) ==="
+          grep "⨯" server.log || echo "No ⨯ error markers found"
+          echo ""
+          echo "=== Server logs (last 300 lines) ==="
+          tail -300 server.log
           exit $EXIT_CODE
 
       - name: Parse smoke test results
