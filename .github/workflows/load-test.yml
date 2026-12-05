@@ -154,48 +154,67 @@ jobs:
       - name: Parse k6 results
         id: parse-results
         run: |
-          # Extract metrics from k6 JSON output
+          # Extract metrics from k6 JSON output using streaming approach
           node --input-type=module -e "
-          import { readFileSync } from 'fs';
+          import { createReadStream } from 'fs';
+          import { createInterface } from 'readline';
           
-          const data = readFileSync('load-test-results.json', 'utf8')
-            .trim()
-            .split('\n')
-            .filter(line => line.length > 0)
-            .map(line => JSON.parse(line));
+          const metrics = {
+            dashboard: [],
+            planner: [],
+            courses: [],
+            progress: [],
+            failures: 0,
+            total_requests: 0
+          };
           
-          const metrics = data.filter(d => d.type === 'Point' && d.metric);
+          const rl = createInterface({
+            input: createReadStream('load-test-results.json'),
+            crlfDelay: Infinity
+          });
           
-          function getStats(metricName, tags = {}) {
-            const points = metrics.filter(m => {
-              if (m.metric !== metricName) return false;
-              return Object.entries(tags).every(([k, v]) => m.data.tags[k] === v);
-            }).map(m => m.data.value);
-            
+          for await (const line of rl) {
+            if (!line.trim()) continue;
+            try {
+              const data = JSON.parse(line);
+              if (data.type === 'Point' && data.metric === 'http_req_duration' && data.data.tags.page) {
+                const page = data.data.tags.page;
+                if (metrics[page]) {
+                  metrics[page].push(data.data.value);
+                }
+              }
+              if (data.type === 'Point' && data.metric === 'http_req_failed' && data.data.value > 0) {
+                metrics.failures++;
+              }
+              if (data.type === 'Point' && data.metric === 'http_reqs') {
+                metrics.total_requests++;
+              }
+            } catch (e) {
+              // Skip malformed lines
+            }
+          }
+          
+          function getStats(points) {
             if (points.length === 0) return null;
-            
             points.sort((a, b) => a - b);
-            const p50 = points[Math.floor(points.length * 0.5)];
-            const p90 = points[Math.floor(points.length * 0.9)];
-            const p95 = points[Math.floor(points.length * 0.95)];
-            const p99 = points[Math.floor(points.length * 0.99)];
-            const max = points[points.length - 1];
-            
-            return { p50, p90, p95, p99, max, count: points.length };
+            return {
+              p50: points[Math.floor(points.length * 0.5)],
+              p90: points[Math.floor(points.length * 0.9)],
+              p95: points[Math.floor(points.length * 0.95)],
+              p99: points[Math.floor(points.length * 0.99)],
+              max: points[points.length - 1],
+              count: points.length
+            };
           }
           
-          const pages = ['dashboard', 'planner', 'courses', 'progress'];
-          const results = {};
-          
-          for (const page of pages) {
-            results[page] = getStats('http_req_duration', { page });
-          }
-          
-          const failed = metrics.filter(m => m.metric === 'http_req_failed' && m.data.value > 0).length;
-          const total = metrics.filter(m => m.metric === 'http_reqs').length;
-          
-          results.failures = failed;
-          results.total_requests = total;
+          const results = {
+            dashboard: getStats(metrics.dashboard),
+            planner: getStats(metrics.planner),
+            courses: getStats(metrics.courses),
+            progress: getStats(metrics.progress),
+            failures: metrics.failures,
+            total_requests: metrics.total_requests
+          };
           
           console.log(JSON.stringify(results, null, 2));
           " > parsed-results.json
