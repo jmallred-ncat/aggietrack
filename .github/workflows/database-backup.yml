@@ -83,15 +83,18 @@ jobs:
             exit 1
           fi
           
-          # Generate checksum of encrypted file
-          sha256sum "${BACKUP_FILE}.gz.gpg" > "${BACKUP_FILE}.gz.gpg.sha256"
+          # Generate checksum of encrypted file (from within backups dir to avoid path prefix)
+          cd backups
+          BACKUP_FILENAME="aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg"
+          sha256sum "${BACKUP_FILENAME}" > "${BACKUP_FILENAME}.sha256"
+          cd ..
           
           # Get encrypted backup size
-          BACKUP_SIZE=$(du -h "${BACKUP_FILE}.gz.gpg" | cut -f1)
+          BACKUP_SIZE=$(du -h "backups/${BACKUP_FILENAME}" | cut -f1)
           echo "BACKUP_SIZE=${BACKUP_SIZE}" >> $GITHUB_OUTPUT
           
           # Read checksum
-          CHECKSUM=$(cat "${BACKUP_FILE}.gz.gpg.sha256" | cut -d' ' -f1)
+          CHECKSUM=$(cat "backups/${BACKUP_FILENAME}.sha256" | cut -d' ' -f1)
           echo "CHECKSUM=${CHECKSUM}" >> $GITHUB_OUTPUT
           
           # Log backup information (no sensitive data)
@@ -108,14 +111,16 @@ jobs:
           BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
           cd backups
+          BACKUP_FILENAME="aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg"
           
           # Verify the checksum file
-          sha256sum -c "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg.sha256"
+          echo "Verifying SHA256 checksum..."
+          sha256sum -c "${BACKUP_FILENAME}.sha256"
           
           # Verify GPG can decrypt (but don't write plaintext to disk)
           echo "Verifying encrypted file can be decrypted..."
           gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
-              --decrypt "aggietrack_backup_${{ steps.timestamp.outputs.BACKUP_DATE }}.sql.gz.gpg" | \
+              --decrypt "${BACKUP_FILENAME}" | \
               gzip -t
           
           if [ $? -eq 0 ]; then
