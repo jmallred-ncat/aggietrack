@@ -4,12 +4,17 @@ import { UserRole, PlannedTermStatus } from "./lib/generated/prisma/client";
 import { prisma } from "./lib/prisma";
 
 const STUDENT_COUNT = 500;
-const LOAD_TEST_PASSWORD = process.env.LOAD_TEST_PASSWORD;
 
-if (!LOAD_TEST_PASSWORD) {
-  console.error("Error: LOAD_TEST_PASSWORD environment variable is required");
-  process.exit(1);
+function getPassword(): string {
+  const password = process.env.LOAD_TEST_PASSWORD;
+  if (!password) {
+    console.error("Error: LOAD_TEST_PASSWORD environment variable is required");
+    process.exit(1);
+  }
+  return password;
 }
+
+const LOAD_TEST_PASSWORD = getPassword();
 
 /**
  * Safety guard: Only allow seeding a local database.
