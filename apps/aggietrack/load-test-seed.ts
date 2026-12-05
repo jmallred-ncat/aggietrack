@@ -216,7 +216,7 @@ async function seedLoadTestStudents() {
                 courseId: completedCourses[j].id,
                 credits: completedCourses[j].credits,
                 grade: "B", // Passing grade
-                status: "COMPLETE",
+                status: "COMPLETED",
                 source: "NCAT",
                 createdAt: new Date(baseDate.getTime() + j * 86400000), // 1 day apart
               },
