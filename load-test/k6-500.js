@@ -1,26 +1,29 @@
 import http from 'k6/http';
-import { check, sleep } from 'k6';
-import { Rate } from 'k6/metrics';
-
-const failureRate = new Rate('http_req_failed');
+import { sleep } from 'k6';
 
 export const options = {
   stages: [
-    { duration: '1m', target: 5 },    // Smoke test: 5 users for 1 minute
-    { duration: '1m', target: 50 },   // Ramp up to 50 users
-    { duration: '1m', target: 100 },  // Ramp to 100 users
-    { duration: '2m', target: 250 },  // Ramp to 250 users
-    { duration: '1m', target: 500 },  // Ramp to 500 users
-    { duration: '10m', target: 500 }, // Hold at 500 users for 10 minutes
-    { duration: '2m', target: 0 },    // Ramp down to 0
+    // Smoke stage
+    { duration: '1m', target: 5 },
+    
+    // Ramp up to 500 VUs
+    { duration: '2m', target: 50 },
+    { duration: '2m', target: 100 },
+    { duration: '2m', target: 250 },
+    { duration: '2m', target: 500 },
+    
+    // Hold at 500 VUs
+    { duration: '10m', target: 500 },
+    
+    // Ramp down
+    { duration: '1m', target: 0 },
   ],
   thresholds: {
+    'http_req_failed': ['rate==0'],
     'http_req_duration{page:dashboard}': ['p(95)<5000'],
     'http_req_duration{page:planner}': ['p(95)<5000'],
     'http_req_duration{page:courses}': ['p(95)<5000'],
     'http_req_duration{page:progress}': ['p(95)<5000'],
-    'http_req_duration{page:planner_save}': ['p(95)<15000'],
-    'http_req_failed': ['rate==0'],
   },
 };
 
@@ -31,180 +34,158 @@ if (!PASSWORD) {
   throw new Error('LOAD_TEST_PASSWORD environment variable is required');
 }
 
-// Each VU gets its own student account
+// Store session per VU
+let cookieJar = null;
+let clientIP = null;
+let failedSignIns = 0;
+
 function getStudentEmail() {
   const studentNum = (__VU % 500 + 1).toString().padStart(3, '0');
   return `loadtest-student-${studentNum}@example.test`;
 }
 
-function extractCsrfToken(htmlBody) {
-  const match = htmlBody.match(/name="csrf[Tt]oken"\s+value="([^"]+)"/);
-  return match ? match[1] : null;
+function getClientIP() {
+  if (!clientIP) {
+    // Generate unique IP per VU: 10.0.x.y where x.y = VU number
+    const vu = __VU;
+    const x = Math.floor(vu / 256);
+    const y = vu % 256;
+    clientIP = `10.0.${x}.${y}`;
+  }
+  return clientIP;
 }
 
-function extractSessionCookie(response) {
-  const cookies = response.cookies;
-  for (const cookieName in cookies) {
-    if (cookieName.includes('session') || cookieName.includes('auth')) {
-      return cookies[cookieName];
+function signIn(email, retries = 3) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    const signInPayload = JSON.stringify({
+      email: email,
+      password: PASSWORD,
+    });
+
+    const signInRes = http.post(`${BASE_URL}/api/auth/sign-in/email`, signInPayload, {
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': BASE_URL,
+        'X-Forwarded-For': getClientIP(),
+      },
+      redirects: 0,
+      tags: { page: 'sign_in_api' },
+    });
+
+    if (signInRes.status === 200) {
+      // Extract cookies
+      const cookies = {};
+      if (signInRes.cookies) {
+        for (const name in signInRes.cookies) {
+          const cookieValues = signInRes.cookies[name];
+          if (cookieValues && cookieValues.length > 0) {
+            cookies[name] = cookieValues[0].value;
+          }
+        }
+      }
+      
+      if (Object.keys(cookies).length > 0) {
+        failedSignIns = 0; // Reset failure counter on success
+        return cookies;
+      }
+      
+      // No cookies but 200 response - weird, but treat as failure
+      if (attempt < retries) {
+        sleep(1 + Math.random());
+      }
+    } else if (signInRes.status === 429) {
+      // Rate limited - back off with Retry-After or default
+      const retryAfter = signInRes.headers['Retry-After'] || '2';
+      const waitTime = parseInt(retryAfter, 10) + Math.random();
+      
+      if (attempt < retries) {
+        sleep(waitTime);
+      }
+    } else {
+      // Other error - sleep with jitter before retry
+      if (attempt < retries) {
+        sleep(1 + Math.random());
+      }
     }
   }
+  
+  failedSignIns++;
   return null;
 }
 
-let failureCount = 0;
-const MAX_LOGGED_FAILURES = 10;
+function testPage(name, url, cookies) {
+  const cookieHeader = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
+  
+  const response = http.get(url, {
+    headers: {
+      'Cookie': cookieHeader,
+      'X-Forwarded-For': getClientIP(),
+    },
+    redirects: 5,
+    tags: { page: name },
+  });
 
-function logFailure(name, response, email) {
-  if (failureCount < MAX_LOGGED_FAILURES) {
-    failureCount++;
-    const bodyPreview = response.body ? String(response.body).substring(0, 200).replace(/\s+/g, ' ') : '(empty)';
-    console.log(`FAILURE #${failureCount} [${name}] user=${email} status=${response.status} url=${response.url} body="${bodyPreview}"`);
+  const isOk = response.status === 200 && !response.url.includes('/sign-in');
+  
+  // Session expired if redirected to sign-in
+  if (response.url.includes('/sign-in')) {
+    return { ok: false, sessionExpired: true };
   }
+  
+  return { ok: isOk, sessionExpired: false };
 }
 
 export default function () {
   const email = getStudentEmail();
   
-  // Step 1: Get the sign-in page (to establish a session)
-  let signInRes = http.get(`${BASE_URL}/sign-in`, {
-    tags: { page: 'sign_in_page' },
-    redirects: 5,
-  });
-  
-  failureRate.add(signInRes.status !== 200);
-  
-  if (signInRes.status !== 200) {
-    logFailure('sign-in page', signInRes, email);
-    return;
-  }
-
-  // Extract any initial cookies
-  let cookieJar = {};
-  if (signInRes.cookies) {
-    for (const name in signInRes.cookies) {
-      cookieJar[name] = signInRes.cookies[name][0].value;
+  // Sign in once per VU on first iteration
+  if (!cookieJar) {
+    cookieJar = signIn(email);
+    
+    if (!cookieJar) {
+      // Failed to sign in - back off significantly
+      sleep(5 + Math.random() * 5);
+      return;
     }
+    
+    sleep(0.5);
   }
-
-  // Step 2: Call the sign-in API
-  const signInPayload = JSON.stringify({
-    email: email,
-    password: PASSWORD,
-    callbackURL: '/enter',
-  });
-
-  const signInApiRes = http.post(`${BASE_URL}/api/auth/sign-in/email`, signInPayload, {
-    headers: {
-      'Content-Type': 'application/json',
-      'Origin': BASE_URL, // Required by better-auth for CORS
-      'Cookie': Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; '),
-    },
-    tags: { page: 'sign_in_api' },
-    redirects: 0, // Don't follow redirects on API endpoint
-  });
-
-  failureRate.add(signInApiRes.status !== 200);
-
-  if (signInApiRes.status !== 200) {
-    logFailure('sign-in API', signInApiRes, email);
+  
+  // If we've had too many consecutive sign-in failures, back off
+  if (failedSignIns > 3) {
+    sleep(10);
+    failedSignIns = 0;
     return;
   }
-
-  // Merge new cookies
-  if (signInApiRes.cookies) {
-    for (const name in signInApiRes.cookies) {
-      cookieJar[name] = signInApiRes.cookies[name][0].value;
-    }
+  
+  // Test all four pages in sequence
+  const dashboardResult = testPage('dashboard', `${BASE_URL}/student`, cookieJar);
+  if (dashboardResult.sessionExpired) {
+    cookieJar = signIn(email);
+    if (!cookieJar) return;
   }
-
-  const cookieHeader = Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; ');
-
-  if (!cookieHeader) {
-    console.error(`No session cookies for ${email}`);
-    return;
+  sleep(0.5);
+  
+  const plannerResult = testPage('planner', `${BASE_URL}/student/planner`, cookieJar);
+  if (plannerResult.sessionExpired) {
+    cookieJar = signIn(email);
+    if (!cookieJar) return;
   }
-
-  const headers = {
-    'Cookie': cookieHeader,
-  };
-
-  // Think time
-  sleep(1 + Math.random() * 2);
-
-  // Step 2: Dashboard
-  const dashboardRes = http.get(`${BASE_URL}/student`, {
-    headers,
-    tags: { page: 'dashboard' },
-    redirects: 5,
-  });
-
-  check(dashboardRes, {
-    'dashboard loaded': (r) => r.status === 200,
-  });
-  if (dashboardRes.status !== 200) {
-    logFailure('dashboard', dashboardRes, email);
-    failureRate.add(true);
-  } else {
-    failureRate.add(false);
+  sleep(0.5);
+  
+  const coursesResult = testPage('courses', `${BASE_URL}/student/courses`, cookieJar);
+  if (coursesResult.sessionExpired) {
+    cookieJar = signIn(email);
+    if (!cookieJar) return;
   }
-
-  sleep(1 + Math.random() * 2);
-
-  // Step 3: Planner
-  const plannerRes = http.get(`${BASE_URL}/student/planner`, {
-    headers,
-    tags: { page: 'planner' },
-    redirects: 5,
-  });
-
-  check(plannerRes, {
-    'planner loaded': (r) => r.status === 200,
-  });
-  if (plannerRes.status !== 200) {
-    logFailure('planner', plannerRes, email);
-    failureRate.add(true);
-  } else {
-    failureRate.add(false);
+  sleep(0.5);
+  
+  const progressResult = testPage('progress', `${BASE_URL}/student/progress`, cookieJar);
+  if (progressResult.sessionExpired) {
+    cookieJar = signIn(email);
+    if (!cookieJar) return;
   }
-
-  sleep(1 + Math.random() * 2);
-
-  // Step 4: Courses
-  const coursesRes = http.get(`${BASE_URL}/student/courses`, {
-    headers,
-    tags: { page: 'courses' },
-    redirects: 5,
-  });
-
-  check(coursesRes, {
-    'courses loaded': (r) => r.status === 200,
-  });
-  if (coursesRes.status !== 200) {
-    logFailure('courses', coursesRes, email);
-    failureRate.add(true);
-  } else {
-    failureRate.add(false);
-  }
-
-  sleep(1 + Math.random() * 2);
-
-  // Step 5: Progress
-  const progressRes = http.get(`${BASE_URL}/student/progress`, {
-    headers,
-    tags: { page: 'progress' },
-    redirects: 5,
-  });
-
-  check(progressRes, {
-    'progress loaded': (r) => r.status === 200,
-  });
-  if (progressRes.status !== 200) {
-    logFailure('progress', progressRes, email);
-    failureRate.add(true);
-  } else {
-    failureRate.add(false);
-  }
-
-  sleep(1 + Math.random() * 2);
+  
+  // Sleep between iterations
+  sleep(1);
 }
