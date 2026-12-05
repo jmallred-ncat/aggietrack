@@ -120,6 +120,9 @@ function caughtPlannerFailure(error: unknown) {
 const companionSchema = z.array(z.string().min(1)).max(8);
 
 export async function addPlannedCourse(termId: string, courseId: string, companionIds: string[] = [], expectedRevision?: number) {
+    const requestStartTime = Date.now();
+    const deadline = requestStartTime + 15_000;
+    
     const profile = await requireStudentProfile();
     const companions = companionSchema.safeParse(companionIds);
     if (!idSchema.safeParse(termId).success || !idSchema.safeParse(courseId).success || !companions.success) {
@@ -219,8 +222,16 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
 
     const fault = await nextPlannerWriteFault(profile.id);
     await waitForPlannerFault(fault);
+    
+    if (Date.now() >= deadline) {
+        return { success: false as const, error: draftLockedMessage };
+    }
+    
     try {
         const saved = await prisma.$transaction(async (tx) => {
+            if (Date.now() >= deadline) {
+                throw new PlannerWriteFailed();
+            }
             const plannedTerm = plan ?? await tx.plannedTerm.create({
                 data: { studentId: profile.id, termId },
                 select: { id: true },
@@ -300,6 +311,9 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
 }
 
 export async function removePlannedCourse(plannedCourseId: string, expectedRevision?: number) {
+    const requestStartTime = Date.now();
+    const deadline = requestStartTime + 15_000;
+    
     const profile = await requireStudentProfile();
     if (!idSchema.safeParse(plannedCourseId).success) {
         return { success: false as const, error: "That course could not be removed." };
@@ -318,8 +332,16 @@ export async function removePlannedCourse(plannedCourseId: string, expectedRevis
 
     const fault = await nextPlannerWriteFault(profile.id);
     await waitForPlannerFault(fault);
+    
+    if (Date.now() >= deadline) {
+        return { success: false as const, error: draftLockedMessage };
+    }
+    
     try {
         const removed = await prisma.$transaction(async (tx) => {
+            if (Date.now() >= deadline) {
+                throw new PlannerWriteFailed();
+            }
             const claimed = await claimDraftPlan(
                 (args) => tx.plannedTerm.updateMany(args),
                 {
