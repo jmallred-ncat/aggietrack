@@ -82,13 +82,14 @@ jobs:
           echo "password=$PASSWORD" >> $GITHUB_OUTPUT
 
       - name: Seed load test students
+        working-directory: apps/aggietrack
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
           LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
           BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
         run: |
           echo "Seeding 500 load test students..."
-          node --import tsx load-test/seed-load-test.ts
+          node --import tsx load-test-seed.ts
 
       - name: Build application
         working-directory: apps/aggietrack

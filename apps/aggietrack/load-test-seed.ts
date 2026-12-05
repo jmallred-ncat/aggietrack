@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
-import { PrismaClient, UserRole, PlannedTermStatus } from "../apps/aggietrack/lib/generated/prisma/client";
+import { PrismaClient, UserRole, PlannedTermStatus } from "./lib/generated/prisma/client";
 
 const prisma = new PrismaClient();
 
