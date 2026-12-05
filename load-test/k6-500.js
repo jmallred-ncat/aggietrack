@@ -24,7 +24,11 @@ export const options = {
 };
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:3000';
-const PASSWORD = __ENV.LOAD_TEST_PASSWORD || 'LoadTest2026!';
+const PASSWORD = __ENV.LOAD_TEST_PASSWORD;
+
+if (!PASSWORD) {
+  throw new Error('LOAD_TEST_PASSWORD environment variable is required');
+}
 
 // Each VU gets its own student account
 function getStudentEmail() {

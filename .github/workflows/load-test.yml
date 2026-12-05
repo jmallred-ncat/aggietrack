@@ -74,10 +74,17 @@ jobs:
           BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
         run: pnpm prisma db seed
 
+      - name: Generate random password
+        id: gen-password
+        run: |
+          PASSWORD=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-24)
+          echo "::add-mask::$PASSWORD"
+          echo "password=$PASSWORD" >> $GITHUB_OUTPUT
+
       - name: Seed load test students
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
-          LOAD_TEST_PASSWORD: LoadTest2026!
+          LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
           BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
         run: |
           echo "Seeding 500 load test students..."
@@ -140,7 +147,7 @@ jobs:
         id: k6-test
         env:
           BASE_URL: http://localhost:3000
-          LOAD_TEST_PASSWORD: LoadTest2026!
+          LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
         run: |
           k6 run --out json=load-test-results.json load-test/k6-500.js
         continue-on-error: true

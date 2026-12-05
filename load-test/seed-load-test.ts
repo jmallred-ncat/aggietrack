@@ -6,13 +6,45 @@ import { PrismaClient, UserRole, PlannedTermStatus } from "../apps/aggietrack/li
 const prisma = new PrismaClient();
 
 const STUDENT_COUNT = 500;
-const LOAD_TEST_PASSWORD = process.env.LOAD_TEST_PASSWORD || "LoadTest2026!";
+const LOAD_TEST_PASSWORD = process.env.LOAD_TEST_PASSWORD;
+
+if (!LOAD_TEST_PASSWORD) {
+  console.error("Error: LOAD_TEST_PASSWORD environment variable is required");
+  process.exit(1);
+}
+
+/**
+ * Safety guard: Only allow seeding a local database.
+ * Prevents accidentally seeding a hosted database (Vercel, Neon, etc.)
+ */
+function validateLocalDatabase() {
+  const dbUrl = process.env.DATABASE_URL;
+  if (!dbUrl) {
+    console.error("Error: DATABASE_URL environment variable is required");
+    process.exit(1);
+  }
+
+  const isLocal = dbUrl.includes("localhost") || 
+                  dbUrl.includes("127.0.0.1") || 
+                  dbUrl.includes("@postgres:") || // Docker service name
+                  dbUrl.includes("host.docker.internal");
+
+  if (!isLocal) {
+    console.error("Error: Load test seed can only run against a local database.");
+    console.error("DATABASE_URL must contain 'localhost', '127.0.0.1', '@postgres:', or 'host.docker.internal'");
+    console.error(`Current DATABASE_URL host: ${dbUrl.split("@")[1]?.split("/")[0] || "unknown"}`);
+    process.exit(1);
+  }
+
+  console.log("✓ Database URL validated as local");
+}
 
 /**
  * Generate 500 fictional student accounts for load testing.
  * Each student has a plan for the next term.
  */
 async function seedLoadTestStudents() {
+  validateLocalDatabase();
   console.log(`Starting load test seed: ${STUDENT_COUNT} students`);
 
   // Get catalog year for INFO 2025
@@ -180,7 +212,6 @@ async function seedLoadTestStudents() {
   }
 
   console.log(`Successfully seeded ${STUDENT_COUNT} load test students`);
-  console.log(`Password for all students: ${LOAD_TEST_PASSWORD}`);
 }
 
 async function main() {
