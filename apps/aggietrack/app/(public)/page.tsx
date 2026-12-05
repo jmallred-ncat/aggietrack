@@ -130,10 +130,10 @@ export default async function Home() {
           <p>The CST curriculum is specific. So is this. Progress, courses, and a plan that follows the guide you started with.</p>
         </header>
 
-        <div className="flex flex-row gap-4 overflow-x-auto rounded-lg mt-12">
+        <div className="flex flex-row gap-4 overflow-x-auto rounded-lg mt-12" role="region" aria-label="Student features" tabIndex={0}>
           {studentFeatures.map((feature) => (
             <div key={feature.title} className="rounded-lg p-4 aspect-5/7 border-border border-2 bg-muted max-w-[24rem] w-full min-w-0 shrink-0 relative flex flex-col">
-              <div className="absolute top-0 left-0 w-full h-full bg-muted rounded-lg p-4">
+              <div className="absolute top-0 left-0 w-full h-full bg-muted rounded-lg p-4" aria-hidden="true">
                 <div className="grid shrink-0 place-items-center size-8 mx-auto md:mx-0">
                   {feature.icon}
                 </div>
@@ -154,10 +154,10 @@ export default async function Home() {
           <p>Open an advisee and you’re looking at their audit, their plan, and your notes. The meeting starts informed.</p>
         </header>
 
-        <div className="flex flex-row gap-4 overflow-x-auto rounded-lg mt-12">
+        <div className="flex flex-row gap-4 overflow-x-auto rounded-lg mt-12" role="region" aria-label="Advisor features" tabIndex={0}>
           {advisorFeatures.map((feature) => (
             <div key={feature.title} className="rounded-lg p-4 aspect-5/7 border-border border-2 bg-muted max-w-[24rem] w-full min-w-0 shrink-0 relative flex flex-col">
-              <div className="absolute top-0 left-0 w-full h-full bg-muted rounded-lg p-4">
+              <div className="absolute top-0 left-0 w-full h-full bg-muted rounded-lg p-4" aria-hidden="true">
                 <div className="grid shrink-0 place-items-center size-8 mx-auto md:mx-0">
                   {feature.icon}
                 </div>

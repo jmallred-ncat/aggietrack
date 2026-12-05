@@ -54,7 +54,7 @@ export default async function DashboardSidebar({ user, profile }: { user: User, 
                     <span className="font-bold">{user.name}</span>
                     <span className="text-muted-foreground">{subtitle}</span>
                 </div>
-                <Link href="/account" className="not-typeset absolute inset-0 hover:pointer" />
+                <Link href="/account" className="not-typeset absolute inset-0 hover:pointer" aria-label={`Account settings for ${user.name}`} />
             </div>
         </SidebarHeader>
         <SidebarContent>
@@ -66,13 +66,15 @@ export default async function DashboardSidebar({ user, profile }: { user: User, 
                             } />
                         </SidebarMenuItem>
                     ))}
-
-                    {user.role === "STUDENT" && hasConfirmedStart(profile) && (
-                        <SidebarMenu className="mt-auto">
-                            <BookAdvisingButton />
-                        </SidebarMenu>
-                    )}
                 </SidebarMenu>
+
+                {user.role === "STUDENT" && hasConfirmedStart(profile) && (
+                    <SidebarMenu className="mt-auto">
+                        <SidebarMenuItem>
+                            <BookAdvisingButton />
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                )}
             </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>

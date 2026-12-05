@@ -51,9 +51,9 @@ export default async function PublicLayout({ children }: { children: React.React
         </main>
         <footer className="border-t py-4 not-typeset">
             <div className="flex flex-col md:flex-row md:items-center justify-center md:gap-4 container mx-auto w-full text-sm px-4">
-                <Link href="#">Privacy Policy</Link>
-                <Link href="#">Terms of Service</Link>
-                <Link href="#">Contact</Link>
+                <span className="text-muted-foreground px-3 py-2 min-w-[24px] min-h-[24px] inline-block">Privacy Policy</span>
+                <span className="text-muted-foreground px-3 py-2 min-w-[24px] min-h-[24px] inline-block">Terms of Service</span>
+                <span className="text-muted-foreground px-3 py-2 min-w-[24px] min-h-[24px] inline-block">Contact</span>
             </div>
             <p className="text-center text-sm text-muted-foreground mt-4">© {new Date().getFullYear()} AggieTrack. All rights reserved.</p>
         </footer>

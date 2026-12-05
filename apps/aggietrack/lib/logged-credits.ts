@@ -4,7 +4,8 @@ import { Grade } from "./generated/prisma/browser";
 const NON_CREDIT_GRADES = new Set([Grade.F, Grade.W, Grade.I, "F", "W", "I"]);
 
 function earnsDegreeCredit(grade: string | null): boolean {
-    return grade != null && !NON_CREDIT_GRADES.has(grade);
+    if (grade === null) return true;
+    return !NON_CREDIT_GRADES.has(grade);
 }
 
 /**
