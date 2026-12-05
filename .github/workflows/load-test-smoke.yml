@@ -100,7 +100,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
           BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
           BETTER_AUTH_URL: http://localhost:3000
-          NODE_ENV: development
+          NODE_ENV: production
           PORT: 3000
         run: |
           pnpm start > server.log 2>&1 &
