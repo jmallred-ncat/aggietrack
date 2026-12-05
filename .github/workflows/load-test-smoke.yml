@@ -103,6 +103,9 @@ jobs:
           NODE_ENV: production
           PORT: 3000
         run: |
+          echo "Node version: $(node --version)"
+          echo "Testing Map.groupBy availability..."
+          node -e "console.log('Map.groupBy is', typeof Map.groupBy)"
           pnpm start > server.log 2>&1 &
           APP_PID=$!
           echo "APP_PID=$APP_PID" >> $GITHUB_ENV
