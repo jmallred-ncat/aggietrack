@@ -1,0 +1,326 @@
+name: Database Restore Drill
+
+on:
+  workflow_dispatch: # Manual trigger only
+
+jobs:
+  restore-drill:
+    runs-on: ubuntu-latest
+    
+    # Local Postgres service container as restore target
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: aggietrack_restore
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    
+    permissions:
+      actions: read  # Required to download artifacts
+      contents: read
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Record start time
+        id: timing
+        run: |
+          START_TIME=$(date +%s)
+          echo "START_TIME=${START_TIME}" >> $GITHUB_OUTPUT
+          echo "START_FRIENDLY=$(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> $GITHUB_OUTPUT
+          echo "⏱️  Restore drill started at $(date -u +"%Y-%m-%d %H:%M:%S UTC")"
+      
+      - name: Find and download most recent backup artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Finding most recent successful backup..."
+          
+          # Get the most recent successful run of the backup workflow
+          WORKFLOW_RUN=$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/${{ github.repository }}/actions/workflows/database-backup.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0]')
+          
+          RUN_ID=$(echo "$WORKFLOW_RUN" | jq -r '.id')
+          RUN_DATE=$(echo "$WORKFLOW_RUN" | jq -r '.created_at')
+          
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "ERROR: No successful backup run found"
+            exit 1
+          fi
+          
+          echo "Found backup run #${RUN_ID} from ${RUN_DATE}"
+          echo "RUN_ID=${RUN_ID}" >> $GITHUB_OUTPUT
+          
+          # List artifacts from that run
+          ARTIFACT=$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/${{ github.repository }}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.name | startswith("database-backup-")) | {id: .id, name: .name}' | head -1)
+          
+          ARTIFACT_ID=$(echo "$ARTIFACT" | jq -r '.id')
+          ARTIFACT_NAME=$(echo "$ARTIFACT" | jq -r '.name')
+          
+          if [ -z "$ARTIFACT_ID" ] || [ "$ARTIFACT_ID" = "null" ]; then
+            echo "ERROR: No backup artifact found in run #${RUN_ID}"
+            exit 1
+          fi
+          
+          echo "Downloading artifact: ${ARTIFACT_NAME} (ID: ${ARTIFACT_ID})"
+          echo "ARTIFACT_NAME=${ARTIFACT_NAME}" >> $GITHUB_OUTPUT
+          
+          # Download the artifact (gh cli handles authentication)
+          gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" > artifact.zip
+          
+          # Extract the artifact
+          unzip -q artifact.zip
+          
+          # Find the encrypted backup file
+          BACKUP_FILE=$(ls *.sql.gz.gpg)
+          if [ -z "$BACKUP_FILE" ]; then
+            echo "ERROR: No encrypted backup file found in artifact"
+            exit 1
+          fi
+          
+          echo "BACKUP_FILE=${BACKUP_FILE}" >> $GITHUB_OUTPUT
+          echo "✅ Downloaded backup file: ${BACKUP_FILE}"
+          ls -lh "${BACKUP_FILE}"
+        id: download
+      
+      - name: Verify backup integrity
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          echo "::add-mask::$BACKUP_ENCRYPTION_PASSPHRASE"
+          
+          BACKUP_FILE="${{ steps.download.outputs.BACKUP_FILE }}"
+          
+          # Verify SHA256 checksum
+          echo "Verifying SHA256 checksum..."
+          sha256sum -c "${BACKUP_FILE}.sha256"
+          
+          # Record checksum for summary
+          CHECKSUM=$(cat "${BACKUP_FILE}.sha256" | cut -d' ' -f1)
+          echo "CHECKSUM=${CHECKSUM}" >> $GITHUB_OUTPUT
+          
+          # Verify we can decrypt (without writing plaintext)
+          echo "Verifying decryption..."
+          gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+              --decrypt "${BACKUP_FILE}" | \
+              gzip -t
+          
+          if [ $? -eq 0 ]; then
+            echo "✅ Backup integrity verified"
+          else
+            echo "ERROR: Backup verification failed"
+            exit 1
+          fi
+        id: verify
+      
+      - name: Restore database from encrypted backup
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: testuser
+          PGPASSWORD: testpass
+          PGDATABASE: aggietrack_restore
+        run: |
+          echo "::add-mask::$BACKUP_ENCRYPTION_PASSPHRASE"
+          echo "::add-mask::$PGPASSWORD"
+          
+          BACKUP_FILE="${{ steps.download.outputs.BACKUP_FILE }}"
+          
+          echo "Restoring database from encrypted backup..."
+          echo "Target: ${PGHOST}:${PGPORT}/${PGDATABASE}"
+          
+          # Stream: decrypt → decompress → restore
+          # Plaintext never touches disk
+          gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+              --decrypt "${BACKUP_FILE}" | \
+              gunzip | \
+              psql -v ON_ERROR_STOP=1
+          
+          if [ $? -eq 0 ]; then
+            echo "✅ Database restored successfully"
+          else
+            echo "ERROR: Database restore failed"
+            exit 1
+          fi
+      
+      - name: Sanity checks
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: testuser
+          PGPASSWORD: testpass
+          PGDATABASE: aggietrack_restore
+        run: |
+          echo "::add-mask::$PGPASSWORD"
+          
+          echo "Running post-restore sanity checks..."
+          echo ""
+          
+          # Check if _prisma_migrations table exists
+          echo "Checking for _prisma_migrations table..."
+          MIGRATIONS_EXISTS=$(psql -tAc "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = '_prisma_migrations');")
+          
+          if [ "$MIGRATIONS_EXISTS" = "t" ]; then
+            echo "✅ _prisma_migrations table exists"
+          else
+            echo "❌ ERROR: _prisma_migrations table not found"
+            exit 1
+          fi
+          
+          # List all tables
+          echo ""
+          echo "Tables in restored database:"
+          psql -c "\dt" > tables.txt
+          cat tables.txt
+          
+          # Count rows in main Prisma tables
+          echo ""
+          echo "Row counts for main tables:"
+          echo "=========================="
+          
+          # Core tables from Prisma schema
+          TABLES=(
+            "_prisma_migrations"
+            "User"
+            "Account"
+            "Session"
+            "VerificationToken"
+            "StudentProfile"
+            "Degree"
+            "Department"
+            "CatalogYear"
+            "Course"
+            "AcademicTerm"
+            "TranscriptEntry"
+            "PlannedTerm"
+            "PlannedCourse"
+            "PlanNote"
+          )
+          
+          echo "table,row_count" > row_counts.csv
+          
+          for table in "${TABLES[@]}"; do
+            # Check if table exists
+            EXISTS=$(psql -tAc "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = '${table}');")
+            if [ "$EXISTS" = "t" ]; then
+              COUNT=$(psql -tAc "SELECT COUNT(*) FROM \"${table}\";")
+              echo "${table}: ${COUNT} rows"
+              echo "${table},${COUNT}" >> row_counts.csv
+            else
+              echo "${table}: (table not found)"
+              echo "${table},N/A" >> row_counts.csv
+            fi
+          done
+          
+          echo ""
+          echo "✅ Sanity checks completed"
+        id: sanity
+      
+      - name: Calculate elapsed time
+        if: always()
+        run: |
+          START_TIME=${{ steps.timing.outputs.START_TIME }}
+          END_TIME=$(date +%s)
+          ELAPSED=$((END_TIME - START_TIME))
+          
+          echo "END_TIME=${END_TIME}" >> $GITHUB_OUTPUT
+          echo "ELAPSED=${ELAPSED}" >> $GITHUB_OUTPUT
+          echo "END_FRIENDLY=$(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> $GITHUB_OUTPUT
+          
+          # Convert to hours:minutes:seconds
+          HOURS=$((ELAPSED / 3600))
+          MINUTES=$(((ELAPSED % 3600) / 60))
+          SECONDS=$((ELAPSED % 60))
+          
+          echo "ELAPSED_FRIENDLY=$(printf "%02d:%02d:%02d" $HOURS $MINUTES $SECONDS)" >> $GITHUB_OUTPUT
+          
+          echo "⏱️  Total elapsed time: ${HOURS}h ${MINUTES}m ${SECONDS}s (${ELAPSED} seconds)"
+          
+          # Check against NFR-5 6-hour target (21600 seconds)
+          TARGET=21600
+          if [ $ELAPSED -gt $TARGET ]; then
+            echo "❌ FAILED: Restore took ${ELAPSED}s, exceeds 6-hour target (${TARGET}s)"
+            exit 1
+          else
+            REMAINING=$((TARGET - ELAPSED))
+            echo "✅ PASSED: Restore completed within 6-hour target (${REMAINING}s remaining)"
+          fi
+        id: elapsed
+      
+      - name: Upload restore summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: restore-drill-summary-${{ github.run_number }}
+          path: |
+            tables.txt
+            row_counts.csv
+          retention-days: 30
+      
+      - name: Create summary
+        if: always()
+        run: |
+          echo "## Database Restore Drill Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Status" >> $GITHUB_STEP_SUMMARY
+          echo "**Job Status:** ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Timing" >> $GITHUB_STEP_SUMMARY
+          echo "- **Started:** ${{ steps.timing.outputs.START_FRIENDLY }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Completed:** ${{ steps.elapsed.outputs.END_FRIENDLY }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Elapsed:** ${{ steps.elapsed.outputs.ELAPSED_FRIENDLY }} (${{ steps.elapsed.outputs.ELAPSED }} seconds)" >> $GITHUB_STEP_SUMMARY
+          echo "- **NFR-5 Target:** 6 hours (21600 seconds)" >> $GITHUB_STEP_SUMMARY
+          
+          ELAPSED=${{ steps.elapsed.outputs.ELAPSED }}
+          TARGET=21600
+          if [ ! -z "$ELAPSED" ] && [ $ELAPSED -le $TARGET ]; then
+            REMAINING=$((TARGET - ELAPSED))
+            echo "- **Result:** ✅ **PASSED** (${REMAINING}s under target)" >> $GITHUB_STEP_SUMMARY
+          elif [ ! -z "$ELAPSED" ]; then
+            OVER=$((ELAPSED - TARGET))
+            echo "- **Result:** ❌ **FAILED** (${OVER}s over target)" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Backup Details" >> $GITHUB_STEP_SUMMARY
+          echo "- **Source Run:** #${{ steps.download.outputs.RUN_ID }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Artifact:** \`${{ steps.download.outputs.ARTIFACT_NAME }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Backup File:** \`${{ steps.download.outputs.BACKUP_FILE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **SHA256:** \`${{ steps.verify.outputs.CHECKSUM }}\`" >> $GITHUB_STEP_SUMMARY
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity Checks" >> $GITHUB_STEP_SUMMARY
+          
+          if [ -f "row_counts.csv" ]; then
+            echo "#### Row Counts" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            cat row_counts.csv >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "🔒 **Security:** Restore performed against local Postgres service container. No hosted databases were touched. Plaintext never written to disk or logs." >> $GITHUB_STEP_SUMMARY
