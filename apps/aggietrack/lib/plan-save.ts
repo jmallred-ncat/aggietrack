@@ -1,7 +1,7 @@
 import { isPairViolation } from "./plan-rules";
 
-/** Client deadline for a planner add or remove. The server transaction is shorter than this. */
-export const PLAN_SAVE_DEADLINE_MS = 15_000;
+/** Client deadline for a planner add or remove. Set to 13s to give safety margin before server 15s deadline. */
+export const PLAN_SAVE_DEADLINE_MS = 13_000;
 
 export const PLAN_SAVE_FAILED = "Couldn't save, try again";
 

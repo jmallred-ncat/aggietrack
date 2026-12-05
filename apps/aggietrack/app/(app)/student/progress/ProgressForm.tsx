@@ -936,7 +936,13 @@ export default function ProgressForm({
             router.push("/student");
             return;
         }
+        
+        // Force immediate refresh to update earned credits display
         router.refresh();
+        
+        // Additional state update to trigger re-render
+        setSaveState("idle");
+        window.setTimeout(() => router.refresh(), 100);
     }
 
     async function onNoPriorCoursework() {
