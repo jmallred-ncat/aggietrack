@@ -137,19 +137,15 @@ async function seedLoadTestStudents() {
           const user = await tx.user.findUnique({ where: { email } });
           if (!user) throw new Error(`Failed to create user ${email}`);
 
-          // Create student profile
+          // Create student profile (minimal, like real onboarding)
           await tx.studentProfile.upsert({
             where: { userId: user.id },
             update: {
               catalogYearId: catalogYear.id,
-              standing: "SOPHOMORE",
-              startConfirmedAt: new Date(),
             },
             create: {
               userId: user.id,
               catalogYearId: catalogYear.id,
-              standing: "SOPHOMORE",
-              startConfirmedAt: new Date(),
             },
           });
 
