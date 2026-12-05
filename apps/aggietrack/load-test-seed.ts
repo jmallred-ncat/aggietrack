@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
-import { PrismaClient, UserRole, PlannedTermStatus } from "./lib/generated/prisma/client";
-
-const prisma = new PrismaClient();
+import { UserRole, PlannedTermStatus } from "./lib/generated/prisma/client";
+import { prisma } from "./lib/prisma";
 
 const STUDENT_COUNT = 500;
 const LOAD_TEST_PASSWORD = process.env.LOAD_TEST_PASSWORD;
