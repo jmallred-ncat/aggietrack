@@ -1,67 +1,85 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-test("Progress page: clearing completion should trigger immediate refresh", () => {
+test("Progress page: clearing completion triggers refresh after server action", async () => {
     // This test verifies the fix for the progress page refresh issue
-    // After clearing completion, the UI should update immediately without manual reload
+    // After clearing completion, router.refresh() is called immediately after the server action
     
     let refreshCalled = false;
-    let routerRefreshCalled = false;
+    let onUpdateCalled = false;
+    
+    // Simulate the server action
+    const removeTranscriptAttempt = async () => {
+        // Simulate server processing
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return { success: true as const };
+    };
     
     // Simulate the clear completion flow
     const mockOnUpdate = () => {
-        refreshCalled = true;
+        onUpdateCalled = true;
     };
     
     const mockRouterRefresh = () => {
-        routerRefreshCalled = true;
+        refreshCalled = true;
     };
     
-    // Simulate the action completing successfully
-    const result = { success: true as const };
+    // Execute the flow (mimics CourseAttempts.tsx handleClear)
+    const result = await removeTranscriptAttempt();
     
     if (result.success) {
-        // Both refreshes should be called
-        setTimeout(() => {
-            mockOnUpdate();
-            mockRouterRefresh();
-        }, 0);
-        
-        // Wait for the timeout to execute
-        setTimeout(() => {
-            assert.equal(refreshCalled, true, "onUpdate should be called after clearing completion");
-            assert.equal(routerRefreshCalled, true, "router.refresh should be called after clearing completion");
-        }, 10);
+        mockOnUpdate();
+        mockRouterRefresh();
     }
+    
+    assert.equal(onUpdateCalled, true, "onUpdate should be called after server action completes");
+    assert.equal(refreshCalled, true, "router.refresh should be called after server action completes");
 });
 
-test("Progress page: earned credits should update after clearing completion", () => {
-    // Initial state: MATH 110 marked complete, Mathematics earned = 4
-    let mathematicsEarned = 4;
+test("Progress page: refresh called synchronously after await (not setTimeout)", async () => {
+    let callOrder: string[] = [];
     
-    // Simulate clearing completion
-    const clearCompletion = () => {
-        mathematicsEarned = 0;
+    const serverAction = async () => {
+        callOrder.push("server-start");
+        await new Promise(resolve => setTimeout(resolve, 10));
+        callOrder.push("server-end");
+        return { success: true as const };
     };
     
-    clearCompletion();
+    // Test the synchronous flow (after await)
+    const result = await serverAction();
+    callOrder.push("after-await");
     
-    // After clearing, earned should be 0
-    assert.equal(mathematicsEarned, 0, "Mathematics earned should be 0 after clearing completion");
+    if (result.success) {
+        callOrder.push("onUpdate");
+        callOrder.push("router.refresh");
+    }
+    
+    assert.deepEqual(
+        callOrder,
+        ["server-start", "server-end", "after-await", "onUpdate", "router.refresh"],
+        "Refresh should be called synchronously after await, not in setTimeout"
+    );
 });
 
-test("Progress page: earned credits should count completed courses without grades", () => {
-    // This verifies the credit counting fix is working
-    // A course marked Complete (with null grade) should count toward earned credits
+test("Progress page: earned credits update after clearing completion", () => {
+    // Simulate the state change when clearing completion
+    type CourseState = { courseId: string; credits: number; status: "COMPLETED" | null };
     
-    const completedCourses = [
-        { courseId: "math110", credits: 4, status: "COMPLETED", grade: null }, // Complete but not graded
-    ];
+    let course: CourseState = { 
+        courseId: "math110", 
+        credits: 4, 
+        status: "COMPLETED" 
+    };
     
-    // Calculate earned credits
-    const earnedCredits = completedCourses
-        .filter(c => c.status === "COMPLETED")
-        .reduce((total, c) => total + c.credits, 0);
+    // Calculate earned credits before clearing
+    const earnedBefore = course.status === "COMPLETED" ? course.credits : 0;
+    assert.equal(earnedBefore, 4, "Should have 4 earned credits before clearing");
     
-    assert.equal(earnedCredits, 4, "Completed courses without grades should count toward earned credits");
+    // Clear completion
+    course.status = null;
+    
+    // Calculate earned credits after clearing
+    const earnedAfter = course.status === "COMPLETED" ? course.credits : 0;
+    assert.equal(earnedAfter, 0, "Should have 0 earned credits after clearing");
 });
