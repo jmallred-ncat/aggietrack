@@ -103,7 +103,7 @@ jobs:
           NODE_ENV: production
           PORT: 3000
         run: |
-          pnpm start &
+          pnpm start > server.log 2>&1 &
           APP_PID=$!
           echo "APP_PID=$APP_PID" >> $GITHUB_ENV
           sleep 5
@@ -115,6 +115,7 @@ jobs:
             fi
             if [ $i -eq 30 ]; then
               echo "✗ App failed to start after 30s"
+              cat server.log
               exit 1
             fi
             sleep 1
@@ -126,19 +127,24 @@ jobs:
           sudo mv k6-v0.54.0-linux-amd64/k6 /usr/local/bin/
 
       - name: Run k6 smoke test
+        working-directory: apps/aggietrack
         env:
           BASE_URL: http://localhost:3000
           LOAD_TEST_PASSWORD: ${{ steps.gen-password.outputs.password }}
         run: |
           echo "Running smoke test with 2 VUs for 1 minute..."
-          k6 run --out json=smoke-results.json load-test/k6-smoke.js
+          k6 run --out json=smoke-results.json ../../load-test/k6-smoke.js
           EXIT_CODE=$?
           
           echo "Smoke test exit code: $EXIT_CODE"
+          echo ""
+          echo "=== Server logs (last 200 lines) ==="
+          tail -200 server.log
           exit $EXIT_CODE
 
       - name: Parse smoke test results
         if: always()
+        working-directory: apps/aggietrack
         run: |
           if [ ! -f smoke-results.json ]; then
             echo "No results file found"
@@ -201,10 +207,12 @@ jobs:
           console.log(\`**Overall:** \${totalRequests} requests, \${totalFailures} failed (\${failureRate}%)\`);
           "
 
-      - name: Upload smoke test results
+      - name: Upload smoke test results and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-test-results
-          path: smoke-results.json
+          path: |
+            apps/aggietrack/smoke-results.json
+            apps/aggietrack/server.log
           retention-days: 30
