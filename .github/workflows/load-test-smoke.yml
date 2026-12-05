@@ -87,6 +87,10 @@ jobs:
         run: pnpm tsx load-test-seed.ts
 
       - name: Build application
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/aggietrack_loadtest
+          BETTER_AUTH_SECRET: load-test-secret-not-for-production-use-only
+          BETTER_AUTH_URL: http://localhost:3000
         run: pnpm turbo run build --filter=aggietrack
 
       - name: Start application
