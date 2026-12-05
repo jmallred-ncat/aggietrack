@@ -27,10 +27,12 @@ function getStudentEmail() {
 
 function logDetail(label, response) {
   const bodyPreview = response.body ? String(response.body).substring(0, 300).replace(/\s+/g, ' ') : '(empty)';
+  // Only log cookie NAMES, never values (security)
+  const cookieNames = response.cookies ? Object.keys(response.cookies).join(', ') : '(none)';
   console.log(`[${label}]`);
   console.log(`  Status: ${response.status}`);
   console.log(`  URL: ${response.url}`);
-  console.log(`  Cookies: ${JSON.stringify(response.cookies)}`);
+  console.log(`  Cookie names: ${cookieNames}`);
   console.log(`  Body: ${bodyPreview}`);
   console.log('');
 }
