@@ -615,12 +615,8 @@ describe("Advisor plan editing", () => {
     });
 
     it("validates prerequisites for added courses (T-18)", async () => {
-        // CST 212 requires CST 112 or CST 120
-        const cst212 = await prisma.course.findFirst({
-            where: { subject: "CST", number: "212" },
-        });
-        assert.ok(cst212, "CST 212 not found in catalog");
-
+        // CST 112 requires CST 120 or MATH 110 (which the student doesn't have)
+        // This verifies the advisor gets the actual prerequisite violation message
         const result = await prisma.$transaction(async (tx) => {
             return advisorAddCourse(
                 {
@@ -628,8 +624,8 @@ describe("Advisor plan editing", () => {
                     advisorName: "Sarah Martinez",
                     studentId,
                     plannedTermId,
-                    courseId: cst212.id,
-                    companionIds: [],
+                    courseId: cst112Id,
+                    companionIds: [cst122Id],
                     expectedRevision: currentRevision,
                     requestId: crypto.randomUUID(),
                 },
@@ -642,12 +638,19 @@ describe("Advisor plan editing", () => {
 
         assert.ok(!result.success, "Should reject course with unmet prerequisites");
         assert.ok(result.violations && result.violations.length > 0, "Should return prerequisite violation message");
+        
+        // Verify the violation message mentions the prerequisite requirement
+        const violationText = result.violations[0].toLowerCase();
+        assert.ok(
+            violationText.includes("prerequisite") || violationText.includes("requires") || violationText.includes("cst 120") || violationText.includes("math 110"),
+            `Violation should mention prerequisite requirement. Got: "${result.violations[0]}"`
+        );
 
-        // Verify no courses were added
+        // Verify no courses were added (T-18 requirement)
         const courses = await prisma.plannedCourse.findMany({
             where: { plannedTermId },
         });
-        assert.strictEqual(courses.length, 0);
+        assert.strictEqual(courses.length, 0, "No courses should be added when validation fails");
     });
 
     it("rejects invalid course codes", async () => {

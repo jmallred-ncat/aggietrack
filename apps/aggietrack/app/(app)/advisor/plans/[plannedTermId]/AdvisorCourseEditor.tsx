@@ -185,23 +185,28 @@ export function AdvisorCourseEditor({
                         title: "Plan changed",
                         description: "Refresh the plan before making changes.",
                     });
+                    toast.error("Plan changed. Refresh before making changes.");
                 } else if (result.code === "forbidden") {
                     setAlert({
                         title: "Access denied",
                         description: result.error,
                     });
+                    toast.error(result.error);
                 } else if (result.violations && result.violations.length > 0) {
+                    // Show specific validation error (T-18: prerequisite, duplicate, etc.)
+                    const violation = result.violations[0];
                     setAlert({
                         title: "Cannot add course",
-                        description: result.violations[0],
+                        description: violation,
                     });
+                    toast.error(violation);
                 } else {
                     setAlert({
                         title: "Could not add course",
                         description: result.error,
                     });
+                    toast.error(result.error);
                 }
-                toast.error(result.error);
             }
         });
     }
