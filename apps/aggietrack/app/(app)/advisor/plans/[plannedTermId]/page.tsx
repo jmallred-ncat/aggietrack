@@ -48,7 +48,7 @@ export default async function AdvisorPlanPage({
                 include: {
                     user: { select: { firstName: true, lastName: true } },
                     advisor: { select: { firstName: true, lastName: true } },
-                    catalogYear: { select: { year: true } },
+                    catalogYear: { select: { year: true, id: true } },
                 },
             },
             courses: {
@@ -82,6 +82,19 @@ export default async function AdvisorPlanPage({
         },
     });
     if (!plan || plan.student.advisorId !== user.id) return <Unavailable back={back} />;
+
+    // Load all catalog courses for advisor search
+    // Don't filter by prerequisites - let server validation provide specific error messages (T-18)
+    const catalogCourses = await prisma.course.findMany({
+        select: {
+            id: true,
+            subject: true,
+            number: true,
+            title: true,
+            credits: true,
+        },
+        orderBy: [{ subject: "asc" }, { number: "asc" }],
+    });
 
     const [standing, noteRows, violations] = await Promise.all([
         courseStandingBefore(plan.studentId, plan.term.startsOn),
@@ -137,7 +150,7 @@ export default async function AdvisorPlanPage({
                         termLabel={termLabel}
                         status={plan.status}
                         revision={plan.revision}
-                        courses={courses.map((row) => ({
+                        onPlanCourses={courses.map((row) => ({
                             id: row.course.id,
                             subject: row.course.subject,
                             number: row.course.number,
@@ -145,6 +158,7 @@ export default async function AdvisorPlanPage({
                             credits: row.course.credits,
                             isLab: row.course.isLab,
                         }))}
+                        catalogCourses={catalogCourses}
                         canEdit={plan.student.advisorId === user.id}
                     />
                     <Card>
