@@ -7,6 +7,7 @@ import { coursePrerequisitesNeedAdvisorReview } from "./prerequisites";
 import { standingViolation } from "./standing-rule";
 import { prisma } from "./prisma";
 import { requireStudentProfile } from "./student";
+import { studentNow } from "./test-clock";
 
 export { academicTermLabel, courseOfferedInSeason, notOfferedInTermMessage, offeredSeasonsLabel } from "./academic-term";
 
@@ -196,8 +197,8 @@ export type PlannerWindow = {
 
 /** Current semester when the student is taking courses. Otherwise the next term, or the next group when that includes summer. */
 export const getPlannerWindow = cache(async (): Promise<PlannerWindow> => {
-    const now = new Date();
     const profile = await requireStudentProfile();
+    const now = await studentNow(profile.id);
     const terms = await prisma.academicTerm.findMany({
         orderBy: { startsOn: "asc" },
     });

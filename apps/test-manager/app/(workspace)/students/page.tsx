@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { TestStudents } from "@/components/test-students";
 import { loadWorkspace } from "@/lib/load-workspace";
-import { callAggieTrack, plannerFaultMap, testAccountCards, testStudentConfig } from "@/lib/test-students";
+import { callAggieTrack, clockMap, plannerFaultMap, testAccountCards, testStudentConfig } from "@/lib/test-students";
 
 // Extract scenario notes from the static description (everything after the standing/stats)
 function getScenarioNotes(place: string): string {
@@ -16,13 +16,16 @@ export default async function Page() {
   const config = testStudentConfig();
   let notice = "";
   let faults: Record<string, string | null> = {};
+  let clocks: Record<string, string | null> = {};
   let students = testAccountCards;
   
   if (!config.ready) {
     notice = "Set TEST_STUDENT_PASSWORD and TEST_STUDENT_RESET_SECRET on this site and on AggieTrack. Leave them unset on the live site.";
   } else {
     try {
-      faults = plannerFaultMap(await callAggieTrack("/api/test-students/ensure"));
+      const prepared = await callAggieTrack("/api/test-students/ensure");
+      faults = plannerFaultMap(prepared);
+      clocks = clockMap(prepared);
       
       // Fetch live stats and merge into cards
       try {
@@ -41,6 +44,7 @@ export default async function Page() {
                 "it.retake-c-to-a@example.test": { credits: 32, gpa: 3.61, percentage: 26.7 },
                 "it.diverse-grades@example.test": { credits: 44, gpa: 2.83, percentage: 36.7 },
                 "it.over-credits@example.test": { credits: 120, gpa: 3.98, percentage: 100 },
+                "elet.start@example.test": { credits: 0, gpa: null, percentage: 0 },
               };
               
               const expected = resetState[card.email];
@@ -51,8 +55,8 @@ export default async function Page() {
               
               if (isResetState) {
                 // Avery special case: preserve original wording for reset state
-                if (card.email === "it.start@example.test") {
-                  return card; // Keep original "Just started, with no prior coursework (0 credits)."
+                if (card.email === "it.start@example.test" || card.email === "elet.start@example.test") {
+                  return card; // Keep the "just started" wording for an empty transcript.
                 }
                 
                 // Other students: append scenario notes to stats
@@ -77,5 +81,5 @@ export default async function Page() {
       notice = error instanceof Error ? error.message : "AggieTrack could not prepare the test accounts.";
     }
   }
-  return <TestStudents students={students} password={config.password} notice={notice} faults={faults}/>;
+  return <TestStudents students={students} password={config.password} notice={notice} faults={faults} clocks={clocks}/>;
 }

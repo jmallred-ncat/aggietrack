@@ -39,9 +39,10 @@ test("test student progress values are deterministic and documented", () => {
     "Casey Parker: 32 credits, 26.7% (W→A counts A)",
     "Alex Rivera: 44 credits, 36.7% (excludes W/I/F; typed JOUR 101 fills a free elective)",
     "Morgan Lee: 120 credits, 100%",
+    "Drew Ellis: 0 credits, 0.0% (Electronics Technology, no transcript)",
   ];
   
-  assert.ok(expectedBehaviors.length === 7, "All 7 test students have documented expectations");
+  assert.ok(expectedBehaviors.length === 8, "All 8 test students have documented expectations");
   assert.ok(true, "Progress values are deterministic, not random");
 });
 

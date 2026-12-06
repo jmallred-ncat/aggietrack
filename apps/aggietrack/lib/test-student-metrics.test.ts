@@ -25,6 +25,7 @@ const expected = {
   "it.retake-c-to-a@example.test": { credits: 32, percentage: 26.7, gpa: 3.61, adjusted: 3.61, resident: 32 },
   "it.diverse-grades@example.test": { credits: 44, percentage: 36.7, gpa: 2.83, adjusted: 2.83, resident: 40 },
   "it.over-credits@example.test": { credits: 120, percentage: 100, gpa: 3.98, adjusted: 3.98, resident: 114 },
+  "elet.start@example.test": { credits: 0, percentage: 0, gpa: null, adjusted: null, resident: 0 },
 } as const;
 
 const QUALITY_TENTHS: Record<string, number | null> = {
@@ -218,7 +219,7 @@ function gpaEntries(student: TestStudent) {
 }
 
 test("each test student's credits, percent, and GPA match an independent hand calculation", () => {
-  assert.equal(testStudents.length, 7);
+  assert.equal(testStudents.length, 8);
   for (const student of testStudents) {
     const hand = handCalculation(student);
     const published = expected[student.email as keyof typeof expected];

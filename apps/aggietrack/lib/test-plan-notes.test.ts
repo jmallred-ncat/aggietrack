@@ -18,6 +18,7 @@ const fixtureEmails = [
     "it.retake-c-to-a@example.test",
     "it.diverse-grades@example.test",
     "it.over-credits@example.test",
+    "elet.start@example.test",
 ];
 
 function world(): PlanNoteResetRow[] {

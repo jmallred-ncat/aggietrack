@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accountsBusy, aggietrackRequest, assignedToMichael, assignedToSarah, faultChoice, faultRequest, fixtureConfirmAction, fixtureForward, fixtureLoadedSummary, fixtureLoadingAction, fixtureLoadResult, fixtureReplaceDetail, fixtureReplaceTitle, jordanPlanReset, nextSaveAfterFixture, nextSaveFails, nextSaveWaits, nextSaveWorks, noTestStudentsDetail, noTestStudentsTitle, planNotesResetDetail, planNotesResetTitle, plannerFaultMap, resetAfterUse, testAdvisorCards, testStudentByEmail, testStudentCards, transcriptFixtureChoices, tryBegin } from "./test-students";
+import { accountsBusy, aggietrackRequest, assignedToMichael, assignedToSarah, clockMap, clockRequest, faultChoice, faultRequest, fixtureConfirmAction, fixtureForward, fixtureLoadedSummary, fixtureLoadingAction, fixtureLoadResult, fixtureReplaceDetail, fixtureReplaceTitle, jordanPlanReset, nextSaveAfterFixture, nextSaveFails, nextSaveWaits, nextSaveWorks, noTestStudentsDetail, noTestStudentsTitle, planNotesResetDetail, planNotesResetTitle, plannerFaultMap, resetAfterUse, testAdvisorCards, testStudentByEmail, testStudentCards, transcriptFixtureChoices, tryBegin } from "./test-students";
 
 test("the testing site shows the Information Technology students and the reset instruction", () => {
   assert.deepEqual(testStudentCards.map(student => student.email), [
@@ -11,10 +11,12 @@ test("the testing site shows the Information Technology students and the reset i
     "it.retake-c-to-a@example.test",
     "it.diverse-grades@example.test",
     "it.over-credits@example.test",
+    "elet.start@example.test",
   ]);
   assert.match(resetAfterUse, /after every use/);
   assert.match(jordanPlanReset, /Resetting clears Jordan Hale.s planner and restores the advising session with Sarah Martinez/);
   assert.equal(testStudentByEmail("it.late@example.test")?.name, "Riley Brooks");
+  assert.equal(testStudentByEmail("elet.start@example.test")?.name, "Drew Ellis");
   assert.equal(testStudentByEmail("someone@example.test"), null);
 });
 
@@ -23,6 +25,18 @@ test("advisor cards name each advisor's students", () => {
   assert.equal(assignedToSarah, "Assigned to Avery, Jordan, Riley");
   assert.equal(testAdvisorCards.find(card => card.email === "advisor.2@example.test")?.assignment, assignedToMichael);
   assert.equal(assignedToMichael, "Assigned to Taylor");
+});
+
+test("the test clock sends a calendar date or clears it", () => {
+  assert.deepEqual(clockRequest("2026-02-15"), { clock: "2026-02-15" });
+  assert.deepEqual(clockRequest(""), { clock: null });
+  assert.equal(clockRequest("February 15"), null);
+  assert.deepEqual(clockMap({ clocks: { "elet.start@example.test": "2026-02-15", "it.start@example.test": null } }), {
+    "elet.start@example.test": "2026-02-15",
+    "it.start@example.test": null,
+  });
+  const request = aggietrackRequest("/api/test-students/clock", { origin: "http://127.0.0.1:3000", secret: "shared-secret" }, "elet.start@example.test", clockRequest("2026-02-15") ?? {});
+  assert.equal(request.url, "http://127.0.0.1:3000/api/test-students/clock");
 });
 
 test("the next-save choices map to one planner write", () => {

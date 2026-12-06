@@ -18,10 +18,12 @@ import {
 } from "@aggietrack/ui/alert-dialog";
 import { toast } from "@aggietrack/ui/toast";
 import { ChoiceSelect } from "@/components/choice-select";
+import { Input } from "@aggietrack/ui/input";
 import { Label } from "@aggietrack/ui/label";
 import { planNotesResetSummary, resetAllSummary, resetTestAccounts } from "@/lib/reset-students";
 import {
   accountsBusy,
+  clockRequest,
   faultChoice,
   faultRequest,
   fixtureChoiceById,
@@ -65,6 +67,19 @@ async function postResetNotes() {
   return body.deleted as number;
 }
 
+async function postClock(email: string, date: string) {
+  const request = clockRequest(date);
+  if (!request) throw new Error("Use a date like 2026-02-15.");
+  const response = await fetch("/api/test-students", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, ...request }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "That clock could not be saved.");
+  return typeof body.clock === "string" ? body.clock : null;
+}
+
 async function postFault(email: string, choice: string) {
   const request = faultRequest(choice);
   if (!request) throw new Error("Choose a failed save or a delayed save.");
@@ -92,13 +107,14 @@ async function postFixture(email: string, fixtureId: string) {
   return fixtureLoadResult(body);
 }
 
-export function TestStudents({ students, password, notice, faults = {} }: { students: TestStudentCard[]; password: string; notice: string; faults?: Record<string, string | null> }) {
+export function TestStudents({ students, password, notice, faults = {}, clocks = {} }: { students: TestStudentCard[]; password: string; notice: string; faults?: Record<string, string | null>; clocks?: Record<string, string | null> }) {
   const router = useRouter();
   const [pending, setPending] = useState("");
   const [arming, setArming] = useState("");
   const [pendingAll, setPendingAll] = useState(false);
   const [pendingNotes, setPendingNotes] = useState(false);
   const [loading, setLoading] = useState("");
+  const [clocking, setClocking] = useState("");
   const [confirmAll, setConfirmAll] = useState(false);
   const [confirmNotes, setConfirmNotes] = useState(false);
   const [confirmFixture, setConfirmFixture] = useState<{ email: string; fixtureId: string } | null>(null);
@@ -106,8 +122,9 @@ export function TestStudents({ students, password, notice, faults = {} }: { stud
   const [lastLoaded, setLastLoaded] = useState<Record<string, string>>({});
   const actionLock = useRef(false);
   const [nextSave, setNextSave] = useState<Record<string, string>>(() => Object.fromEntries(students.filter(student => student.role === "student").map(student => [student.email, faultChoice(faults[student.email])])));
+  const [clockDate, setClockDate] = useState<Record<string, string>>(() => Object.fromEntries(students.filter(student => student.role === "student").map(student => [student.email, clocks[student.email] ?? ""])));
   const toastedNotice = useRef(false);
-  const busy = accountsBusy({ pending, pendingAll, pendingNotes, arming, loading });
+  const busy = accountsBusy({ pending, pendingAll, pendingNotes, arming, loading, clocking });
 
   useEffect(() => {
     if (!notice || toastedNotice.current) return;
@@ -133,6 +150,22 @@ export function TestStudents({ students, password, notice, faults = {} }: { stud
     }
   }
 
+  async function saveClock(student: TestStudentCard) {
+    if (!tryBegin(actionLock)) return;
+    const date = clockDate[student.email] ?? "";
+    setClocking(student.email);
+    try {
+      const saved = await postClock(student.email, date);
+      setClockDate(current => ({ ...current, [student.email]: saved ?? "" }));
+      toast.add({ type: "success", title: saved ? `${student.name}'s today is ${saved}.` : `${student.name} is using the real date.` });
+    } catch (caught) {
+      toast.add({ type: "error", title: caught instanceof Error ? caught.message : "That clock could not be saved." });
+    } finally {
+      actionLock.current = false;
+      setClocking("");
+    }
+  }
+
   async function reset(student: TestStudentCard) {
     if (!tryBegin(actionLock)) return;
     setPending(student.email);
@@ -140,6 +173,7 @@ export function TestStudents({ students, password, notice, faults = {} }: { stud
       await postReset(student.email);
       if (student.role === "student") {
         setNextSave(current => ({ ...current, [student.email]: nextSaveWorks }));
+        setClockDate(current => ({ ...current, [student.email]: "" }));
         setLastLoaded(current => {
           const next = { ...current };
           delete next[student.email];
@@ -275,7 +309,7 @@ export function TestStudents({ students, password, notice, faults = {} }: { stud
     <section className="space-y-4">
       <div>
         <h2 className="text-xl font-semibold">Test Students</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Student accounts with varying levels of progress through the IT program.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Student accounts for Information Technology and Electronics Technology.</p>
       </div>
       {studentAccounts.length === 0 ? <Empty className="border border-dashed">
         <EmptyHeader>
@@ -297,6 +331,12 @@ export function TestStudents({ students, password, notice, faults = {} }: { stud
               <Label htmlFor={`next-save-${student.email}`}>Next planner save</Label>
               <ChoiceSelect id={`next-save-${student.email}`} label={`Next planner save for ${student.name}`} value={nextSave[student.email] ?? nextSaveWorks} options={nextSaveChoices} disabled={busy || !password} onChange={choice => { void arm(student, choice); }} className="w-full bg-background"/>
               <p className="text-sm leading-6 text-muted-foreground">Set this before the save. It turns off after one add or remove. The live site ignores it.</p>
+            </div>
+            <div className="mt-4 space-y-2">
+              <Label htmlFor={`clock-${student.email}`}>Test clock</Label>
+              <Input id={`clock-${student.email}`} type="date" value={clockDate[student.email] ?? ""} disabled={busy || !password} onChange={event => setClockDate(current => ({ ...current, [student.email]: event.target.value }))} />
+              <Button variant="outline" size="sm" className="w-full" disabled={busy || !password} onClick={() => { void saveClock(student); }}>{clocking === student.email ? "Saving clock…" : "Set clock"}</Button>
+              <p className="text-sm leading-6 text-muted-foreground">AggieTrack uses this date as today for this test student, including which terms can be planned. Clear the date and set the clock to use the real date. Reset clears it. The live site ignores it.</p>
             </div>
             <p className="mt-4 text-sm leading-6 text-muted-foreground">{student.email === "it.mid@example.test" ? jordanPlanReset : resetAfterUse}</p>
             <div className="mt-auto space-y-2 pt-4">

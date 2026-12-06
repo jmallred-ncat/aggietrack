@@ -205,6 +205,7 @@ export function plannedAttempts(student: TestStudent): PlannedAttempt[] {
   const courses = frozenCourses(student);
   switch (student.email) {
     case "it.start@example.test":
+    case "elet.start@example.test":
       return [];
     case "it.mid@example.test":
       return fromTable(courses, JORDAN, 4);

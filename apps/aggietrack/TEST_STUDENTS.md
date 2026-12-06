@@ -13,6 +13,7 @@ This document lists test students, their scenarios, and expected progress metric
 | Casey Parker | it.retake-c-to-a@example.test | Sophomore | W→A retake | 32 | 26.7% | 3.61 | 3.61 | 32 | On track for Magna Cum Laude |
 | Alex Rivera | it.diverse-grades@example.test | Junior | Diverse grades + typed elective | 44 | 36.7% | 2.83 | 2.83 | 40 | None |
 | Morgan Lee | it.over-credits@example.test | Senior | Full curriculum | 120 | 100.0% | 3.98 | 3.98 | 114 | Summa Cum Laude pace |
+| Drew Ellis | elet.start@example.test | Freshman | Electronics Technology, fresh start | 0 | 0.0% | — | — | 0 | None |
 
 **\*To get exact values:** Reset a student via Test Manager, log in, view Dashboard. The `computeDegreeProgress` function returns exact credits and percentage (1 decimal place) based on:
 - Only COMPLETED courses with passing grades
@@ -181,6 +182,20 @@ This document lists test students, their scenarios, and expected progress metric
   - Complete curriculum
   - High GPA with plus/minus grades
 
+### 8. Drew Ellis
+- **Email:** `elet.start@example.test`
+- **Program:** Electronics Technology 2025 (program code 0340)
+- **Standing:** Freshman
+- **Credits:** 0
+- **Progress:** 0%
+- **Advisor:** Unassigned
+- **Purpose:** Electronics Technology catalog, including technical electives and the management pool
+- **Transcript:** Empty
+- **Tests:**
+  - Electronics Technology handbook instead of Information Technology
+  - Fresh student with no completions
+  - Reset restores the empty Electronics Technology 2025 profile
+
 ## Course Matching Multiple Requirements
 
 The IT curriculum has courses that can satisfy multiple requirement groups. For example:
@@ -213,7 +228,18 @@ The `computeDegreeProgress` function ensures each course only counts once toward
 - **Progress updates immediately** after grade changes
 - **Toast notifications** confirm actions
 - **Dashboard progress ring** animates on changes
-- **Test Manager** lists all 7 students with reset buttons
+- **Test Manager** lists all 8 students with reset buttons
+
+### Test clock
+
+Term availability is decided on the server. Each test student can store a date that AggieTrack treats as today.
+
+1. Open the student on Test Manager.
+2. Under **Test clock**, choose a date. For T-27, choose `2026-02-15`.
+3. Click **Set clock**. That student then sees Spring 2026 as the semester in session, and Summer 2026 (including Summer I and Summer II) and Fall 2026 as the terms that can be planned.
+4. Clear the date and click **Set clock** to return to the real date. **Reset** also clears the clock.
+
+The same call is `POST /api/test-students/clock` with the test-student reset bearer secret and `{ "email": "elet.start@example.test", "clock": "2026-02-15" }`. Send `"clock": null` to clear it. AggieTrack honors the date only when `VERCEL_ENV` is not `production` and the signed-in account is one of these test students. Everyone else, including the live site, keeps the real date.
 
 ### Advisor Availability Reset Behavior
 

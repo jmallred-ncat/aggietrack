@@ -1,6 +1,7 @@
 import { StudentStanding } from "./generated/prisma/client";
 import { timingSafeEqual } from "node:crypto";
 import { academicTerms } from "../prisma/seed/academic-terms";
+import { elet2025 } from "../prisma/seed/elet-2025";
 import { info2025 } from "../prisma/seed/info-2025";
 import type { PlaceholderSeed } from "../prisma/seed/curriculum";
 
@@ -11,6 +12,8 @@ export type TestStudent = {
   standing: StudentStanding;
   /** Handbook terms that are already complete. Zero means the student has no prior coursework. */
   through: number;
+  /** Catalog program. Information Technology when omitted. */
+  program?: "INFO" | "ELET";
 };
 
 export type TestAdvisor = {
@@ -57,6 +60,9 @@ export const testStudents: TestStudent[] = [
   { email: "it.retake-c-to-a@example.test", firstName: "Casey", lastName: "Parker", standing: StudentStanding.SOPHOMORE, through: 2 },
   { email: "it.diverse-grades@example.test", firstName: "Alex", lastName: "Rivera", standing: StudentStanding.JUNIOR, through: 3 },
   { email: "it.over-credits@example.test", firstName: "Morgan", lastName: "Lee", standing: StudentStanding.SENIOR, through: 8 },
+
+  // Electronics Technology, no prior coursework
+  { email: "elet.start@example.test", firstName: "Drew", lastName: "Ellis", standing: StudentStanding.FRESHMAN, through: 0, program: "ELET" },
 ];
 
 export const testAdvisors: TestAdvisor[] = [
@@ -165,8 +171,9 @@ function placeholderOf(value: string | PlaceholderSeed): PlaceholderSeed {
 
 /** Named handbook courses, plus one eligible course for each open slot, through the frozen term. */
 export function frozenCourses(student: TestStudent): FrozenCourse[] {
+  const handbook = student.program === "ELET" ? elet2025 : info2025;
   const rows: FrozenCourse[] = [];
-  for (const term of info2025.recommended) {
+  for (const term of handbook.recommended) {
     if (term.sequence > student.through) continue;
     for (const course of term.courses) {
       rows.push({ subject: course.subject, number: course.number, sequence: term.sequence, slot: null, requiresLab: false });

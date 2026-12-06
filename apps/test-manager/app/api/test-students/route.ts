@@ -36,6 +36,11 @@ export async function POST(request: Request) {
         const armed = await callAggieTrack("/api/test-students/write-fault", email, { fault: body.fault, seconds: body.seconds });
         return Response.json(armed);
       }
+      if (Object.prototype.hasOwnProperty.call(body, "clock")) {
+        if (body.clock !== null && typeof body.clock !== "string") throw new Error("Use a date like 2026-02-15.");
+        const saved = await callAggieTrack("/api/test-students/clock", email, { clock: body.clock });
+        return Response.json(saved);
+      }
       const student = await callAggieTrack("/api/test-students/reset", email);
       return Response.json(student);
     } catch (error) {
