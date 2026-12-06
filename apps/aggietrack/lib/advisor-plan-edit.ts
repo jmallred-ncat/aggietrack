@@ -63,6 +63,7 @@ async function loadAuthorizedPlan(
             student: { 
                 select: { 
                     advisorId: true,
+                    standing: true,
                     catalogYear: { select: { id: true } },
                 } 
             },
@@ -85,6 +86,7 @@ async function loadAuthorizedPlan(
                                     isConcurrent: true,
                                     fromCatalog: true,
                                     note: true,
+                                    minStanding: true,
                                     options: {
                                         select: {
                                             requires: { 
@@ -144,6 +146,7 @@ async function loadAddableCourses(
                     isConcurrent: true,
                     fromCatalog: true,
                     note: true,
+                    minStanding: true,
                     options: {
                         select: {
                             requires: { select: { id: true, subject: true, number: true, isLab: true } },
@@ -257,6 +260,7 @@ export async function advisorAddCourse(
         sameTermCourseIds,
         otherTermCourseIds: new Set(), // Other terms checked via onTranscriptIds
         onTranscriptIds,
+        studentStanding: plan.student.standing,
     });
 
     if (!decision.success) {

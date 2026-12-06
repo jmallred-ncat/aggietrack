@@ -14,6 +14,7 @@ import { GenEdTag, RequirementSlot, type TermSeason } from "@/lib/generated/pris
 import { announcePlanViolations, PLAN_SAVE_FAILED } from "@/lib/plan-save";
 import { offeringViolation } from "@/lib/plan-rules";
 import { ADVISOR_REVIEW_PREREQUISITES, coursePrerequisitesNeedAdvisorReview, coursePrerequisitesSatisfied } from "@/lib/prerequisites";
+import { standingViolation } from "@/lib/standing-rule";
 import type { StudentProfileWithCatalog } from "@/lib/student";
 import { cn } from "@/lib/utils";
 import { CourseIconLegend, CourseKindIcon, PrerequisiteMark } from "@/components/course-icon-legend";
@@ -139,6 +140,7 @@ export function CourseBrowser({
                 placements={placements}
                 satisfiedCourseIds={satisfiedCourseIds}
                 plannedCourses={plannedCourses}
+                studentStanding={profile.standing}
             />
         ))}
 
@@ -156,12 +158,14 @@ const RequirementCourseSection = memo(function RequirementCourseSection({
     placements,
     satisfiedCourseIds,
     plannedCourses,
+    studentStanding,
 }: {
     section: CurriculumCourseSection;
     planningTerms: PlanningTerm[];
     placements: PlanPlacement[];
     satisfiedCourseIds: string[];
     plannedCourses: PlannedCourseTiming[];
+    studentStanding: StudentProfileWithCatalog["standing"];
 }) {
     const { group, courses } = section;
     const creditLabel = `${group.minCredits} ${group.minCredits === 1 ? "credit" : "credits"}`;
@@ -201,6 +205,7 @@ const RequirementCourseSection = memo(function RequirementCourseSection({
                         placements={placements}
                         satisfiedCourseIds={satisfiedCourseIds}
                         plannedCourses={plannedCourses}
+                        studentStanding={studentStanding}
                     />
                 ))}
             </div>
@@ -269,6 +274,7 @@ const CourseCard = memo(function CourseCard({
     placements,
     satisfiedCourseIds,
     plannedCourses,
+    studentStanding,
 }: {
     course: CurriculumCourse;
     planningTerms: PlanningTerm[];
@@ -276,6 +282,7 @@ const CourseCard = memo(function CourseCard({
     placements: PlanPlacement[];
     satisfiedCourseIds: string[];
     plannedCourses: PlannedCourseTiming[];
+    studentStanding: StudentProfileWithCatalog["standing"];
 }) {
     const prerequisites = requirementGroups(course, false);
     const corequisites = requirementGroups(course, true);
@@ -304,6 +311,11 @@ const CourseCard = memo(function CourseCard({
     };
     const eligibleTerms = planningTerms.filter((term) => !term.locked && prerequisitesMet(term));
     const blockedByPrerequisites = !placement && hasCoursePrerequisites && !planningTerms.some(prerequisitesMet);
+    const standingMessage = placement ? null : standingViolation(
+        { code: `${course.subject} ${course.number}`, groups: course.prerequisiteGroups },
+        studentStanding,
+    );
+    const unavailable = blockedByPrerequisites || Boolean(standingMessage);
     const taken = new Set([
         ...satisfiedCourseIds,
         ...placements.map((item) => item.courseId),
@@ -316,6 +328,7 @@ const CourseCard = memo(function CourseCard({
             terms={eligibleTerms}
             placement={placement}
             blockedByPrerequisites={blockedByPrerequisites}
+            standingMessage={standingMessage}
             needsAdvisorReview={needsAdvisorReview}
             companions={companionsToAdd}
         />
@@ -327,18 +340,19 @@ const CourseCard = memo(function CourseCard({
                 <div className="flex w-full items-center justify-between gap-2">
                     <Badge className="font-mono">{course.subject} {course.number}</Badge>
                     <span className="flex items-center gap-2">
-                        {blockedByPrerequisites && <Badge variant="outline" className="text-xs">Unavailable</Badge>}
+                        {unavailable && <Badge variant="outline" className="text-xs">Unavailable</Badge>}
                         {hasRequirements && <PrerequisiteMark />}
                         <CourseKindIcon lab={course.isLab} />
                     </span>
                 </div>
-                <CardTitle className={cn("line-clamp-2", blockedByPrerequisites && "text-gray-600 dark:text-gray-400")}>{course.title}</CardTitle>
-                <CardDescription className={cn("text-xs", blockedByPrerequisites && "text-gray-600 dark:text-gray-400")}>
+                <CardTitle className={cn("line-clamp-2", unavailable && "text-gray-600 dark:text-gray-400")}>{course.title}</CardTitle>
+                <CardDescription className={cn("text-xs", unavailable && "text-gray-600 dark:text-gray-400")}>
                     {course.credits} {pluralize("Credit", course.credits)} • {convertCourseOfferedIn(course.offeredIn, true)}
                 </CardDescription>
             </CardHeader>
             <CardContent className="flex-1 mt-2">
-                <p className={cn("line-clamp-2 text-sm", blockedByPrerequisites ? "text-gray-600 dark:text-gray-400" : "text-muted-foreground")}>{course.description}</p>
+                <p className={cn("line-clamp-2 text-sm", unavailable ? "text-gray-600 dark:text-gray-400" : "text-muted-foreground")}>{course.description}</p>
+                {standingMessage ? <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{standingMessage}</p> : null}
                 {needsAdvisorReview && <AdvisorReviewNotice className="mt-3" />}
             </CardContent>
         </div>
@@ -346,7 +360,7 @@ const CourseCard = memo(function CourseCard({
             <Dialog>
                 <DialogTrigger render={
                     <Button
-                        variant={blockedByPrerequisites ? "outline" : "ghost"}
+                        variant={unavailable ? "outline" : "ghost"}
                         className="w-full flex-1"
                         size="sm"
                     >
@@ -396,6 +410,7 @@ function AddToPlannerButton({
     terms,
     placement,
     blockedByPrerequisites,
+    standingMessage,
     needsAdvisorReview,
     companions,
 }: {
@@ -403,6 +418,7 @@ function AddToPlannerButton({
     terms: PlanningTerm[];
     placement: PlanPlacement | null;
     blockedByPrerequisites: boolean;
+    standingMessage: string | null;
     needsAdvisorReview: boolean;
     companions: CompanionCourse[];
 }) {
@@ -486,12 +502,14 @@ function AddToPlannerButton({
         );
     }
 
-    if (needsAdvisorReview || blockedByPrerequisites || terms.length === 0) {
-        const reason = needsAdvisorReview
-            ? ADVISOR_REVIEW_PREREQUISITES
-            : blockedByPrerequisites
-                ? `Prerequisites for ${label} have not been completed`
-                : "";
+    if (needsAdvisorReview || standingMessage || blockedByPrerequisites || terms.length === 0) {
+        const reason = standingMessage
+            ? standingMessage
+            : needsAdvisorReview
+                ? ADVISOR_REVIEW_PREREQUISITES
+                : blockedByPrerequisites
+                    ? `Prerequisites for ${label} have not been completed`
+                    : "";
         return (
             <Button
                 variant="secondary"

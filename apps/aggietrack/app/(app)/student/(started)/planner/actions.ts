@@ -151,6 +151,7 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
                         isConcurrent: true,
                         fromCatalog: true,
                         note: true,
+                        minStanding: true,
                         options: {
                             select: {
                                 requires: { select: { id: true, subject: true, number: true, isLab: true } },
@@ -209,6 +210,7 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
         satisfiedCourseIds: standing.satisfied,
         completedCourseIds: standing.completed,
         sameTermCourseIds,
+        studentStanding: profile.standing,
         otherTermCourseIds,
         onTranscriptIds: new Set(transcriptRows.flatMap((row) => row.courseId ? [row.courseId] : [])),
     });

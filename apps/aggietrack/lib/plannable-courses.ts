@@ -1,5 +1,5 @@
 import { courseOfferedInSeason } from "./academic-term";
-import type { TermSeason } from "./generated/prisma/client";
+import type { StudentStanding, TermSeason } from "./generated/prisma/client";
 import { coursePrerequisitesSatisfied } from "./prerequisites";
 
 export type PlannableCourse = {
@@ -15,6 +15,7 @@ export type PlannableCourse = {
         optionIds: string[];
         /** Catalog sentence kept beside the course options, such as a placement score. */
         note?: string | null;
+        minStanding?: StudentStanding | null;
     }[];
     /** Catalog text that could not be checked. The planner search leaves the course out. */
     prerequisitesNeedAdvisorReview?: boolean;

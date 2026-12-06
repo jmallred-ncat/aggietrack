@@ -79,6 +79,7 @@ export default async function PlannerPage({
                         title: course.title,
                         credits: course.credits,
                         requirements: requirementLabels(course),
+                        standingMessage: course.standingMessage,
                     }))}
                     reference={reference}
                     notes={thread.notes.map(presentPlanNote)}

@@ -1,6 +1,7 @@
 import { courseOfferedInSeason, notOfferedInTermMessage } from "./academic-term";
-import type { TermSeason } from "./generated/prisma/client";
+import type { StudentStanding, TermSeason } from "./generated/prisma/client";
 import { advisorReviewViolation, coursePrerequisitesNeedAdvisorReview, coursePrerequisitesSatisfied } from "./prerequisites";
+import { standingViolation } from "./standing-rule";
 
 export type RuleOption = {
     id: string;
@@ -15,6 +16,8 @@ export type RuleGroup = {
     options: RuleOption[];
     /** Catalog sentence kept beside the course options, such as a placement score. */
     note?: string | null;
+    /** Minimum class standing stored from the catalog. A note does not replace it. */
+    minStanding?: StudentStanding | null;
 };
 
 export type RuleCourse = {
@@ -46,6 +49,12 @@ export type PlanCheck = {
      * can stand in for the same term, including a transfer credit.
      */
     corequisites?: boolean;
+    /**
+     * Class standing saved on the student profile.
+     * Null or omitted means it was not set. Standing rules do not block then,
+     * because the app does not derive standing from earned credits.
+     */
+    studentStanding?: StudentStanding | null;
 };
 
 /** Shown on a planned course whose catalog companion was completed as transfer credit. */
@@ -61,6 +70,7 @@ type StoredCourse = {
         isConcurrent: boolean;
         fromCatalog: boolean;
         note: string | null;
+        minStanding: StudentStanding | null;
         options: {
             requires: { id: string; subject: string; number: string; isLab: boolean };
         }[];
@@ -107,6 +117,7 @@ export function toRuleCourse(course: StoredCourse): RuleCourse {
             isConcurrent: group.isConcurrent,
             fromCatalog: group.fromCatalog,
             note: group.note,
+            minStanding: group.minStanding,
             options: group.options.map((option) => ({
                 id: option.requires.id,
                 code: `${option.requires.subject} ${option.requires.number}`,
@@ -199,6 +210,7 @@ export function planRuleViolations(input: PlanCheck) {
         if (course.prerequisitesNeedAdvisorReview) {
             pushUnique(messages, advisorReviewViolation(course.code));
         }
+        pushUnique(messages, standingViolation(course, input.studentStanding));
         pushUnique(messages, offeringViolation(course, input.season, input.termLabel));
 
         for (const group of course.groups) {

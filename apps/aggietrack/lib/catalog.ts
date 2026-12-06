@@ -17,6 +17,7 @@ const courseWithRequirements = {
                 isConcurrent: true,
                 fromCatalog: true,
                 note: true,
+                minStanding: true,
                 options: {
                     select: {
                         requires: {
