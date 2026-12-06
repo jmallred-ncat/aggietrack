@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accountsBusy, aggietrackRequest, assignedToSarah, faultChoice, faultRequest, fixtureConfirmAction, fixtureForward, fixtureLoadedSummary, fixtureLoadingAction, fixtureLoadResult, fixtureReplaceDetail, fixtureReplaceTitle, jordanPlanReset, nextSaveAfterFixture, nextSaveFails, nextSaveWaits, nextSaveWorks, noTestStudentsDetail, noTestStudentsTitle, notAssignedToTestStudent, planNotesResetDetail, planNotesResetTitle, plannerFaultMap, resetAfterUse, testAdvisorCards, testStudentByEmail, testStudentCards, transcriptFixtureChoices, tryBegin } from "./test-students";
+import { accountsBusy, aggietrackRequest, assignedToMichael, assignedToSarah, faultChoice, faultRequest, fixtureConfirmAction, fixtureForward, fixtureLoadedSummary, fixtureLoadingAction, fixtureLoadResult, fixtureReplaceDetail, fixtureReplaceTitle, jordanPlanReset, nextSaveAfterFixture, nextSaveFails, nextSaveWaits, nextSaveWorks, noTestStudentsDetail, noTestStudentsTitle, planNotesResetDetail, planNotesResetTitle, plannerFaultMap, resetAfterUse, testAdvisorCards, testStudentByEmail, testStudentCards, transcriptFixtureChoices, tryBegin } from "./test-students";
 
 test("the testing site shows the Information Technology students and the reset instruction", () => {
   assert.deepEqual(testStudentCards.map(student => student.email), [
@@ -18,11 +18,11 @@ test("the testing site shows the Information Technology students and the reset i
   assert.equal(testStudentByEmail("someone@example.test"), null);
 });
 
-test("advisor cards name Sarah's students and leave Michael unassigned", () => {
+test("advisor cards name each advisor's students", () => {
   assert.equal(testAdvisorCards.find(card => card.email === "advisor.1@example.test")?.assignment, assignedToSarah);
   assert.equal(assignedToSarah, "Assigned to Avery, Jordan, Riley");
-  assert.equal(testAdvisorCards.find(card => card.email === "advisor.2@example.test")?.assignment, notAssignedToTestStudent);
-  assert.equal(notAssignedToTestStudent, "Not assigned to any test student");
+  assert.equal(testAdvisorCards.find(card => card.email === "advisor.2@example.test")?.assignment, assignedToMichael);
+  assert.equal(assignedToMichael, "Assigned to Taylor");
 });
 
 test("the next-save choices map to one planner write", () => {

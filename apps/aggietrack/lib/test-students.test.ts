@@ -6,7 +6,7 @@ import { cstCatalogCourses } from "../prisma/seed/cst-catalog";
 import { info2025 } from "../prisma/seed/info-2025";
 import { gecAttributes, gecCourses } from "../prisma/seed/gec";
 import { mgmtCourses } from "../prisma/seed/mgmt";
-import { authorizeTestStudents, frozenCourses, stateAfterReset, testStudentByEmail, testStudents } from "./test-students";
+import { assignedAdvisorEmail, authorizeTestStudents, frozenCourses, michaelChenEmail, sarahMartinezEmail, stateAfterReset, testStudentByEmail, testStudents } from "./test-students";
 
 const secret = "test-student-secret";
 const password = "test-student-password";
@@ -190,4 +190,31 @@ test("frozenCourses succeeds for all 7 test students with complete filler covera
       assert.equal(totalCredits, 120, "Morgan Lee should have exactly 120 credits");
     }
   }
+});
+
+test("advisor assignment resolves Taylor to Michael and Avery, Jordan, Riley to Sarah", () => {
+  // Avery Cole - assigned to Sarah
+  assert.equal(assignedAdvisorEmail("it.start@example.test"), sarahMartinezEmail);
+  
+  // Jordan Hale - assigned to Sarah
+  assert.equal(assignedAdvisorEmail("it.mid@example.test"), sarahMartinezEmail);
+  
+  // Riley Brooks - assigned to Sarah
+  assert.equal(assignedAdvisorEmail("it.late@example.test"), sarahMartinezEmail);
+  
+  // Taylor Morgan - assigned to Michael Chen
+  assert.equal(assignedAdvisorEmail("it.retake-f-to-pass@example.test"), michaelChenEmail);
+  
+  // Casey Parker - no advisor
+  assert.equal(assignedAdvisorEmail("it.retake-c-to-a@example.test"), null);
+  
+  // Alex Rivera - no advisor
+  assert.equal(assignedAdvisorEmail("it.diverse-grades@example.test"), null);
+  
+  // Morgan Lee - no advisor
+  assert.equal(assignedAdvisorEmail("it.over-credits@example.test"), null);
+  
+  // Case-insensitive and trimming
+  assert.equal(assignedAdvisorEmail(" IT.RETAKE-F-TO-PASS@EXAMPLE.TEST "), michaelChenEmail);
+  assert.equal(assignedAdvisorEmail(" IT.MID@EXAMPLE.TEST "), sarahMartinezEmail);
 });

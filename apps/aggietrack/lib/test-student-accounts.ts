@@ -615,7 +615,8 @@ export async function resetTestStudent(request: Request, email: string) {
   const student = testStudentByEmail(email);
   if (!student) throw new TestStudentError("That is not a test account.", 400);
   const catalogYearId = await infoCatalogYearId();
-  const advisorId = assignedAdvisorEmail(student.email) ? await sarahUserId(password) : null;
+  const advisorEmail = assignedAdvisorEmail(student.email);
+  const advisorId = advisorEmail ? (await ensureUser(testAdvisorByEmail(advisorEmail)!, password, false)) : null;
   const userId = await ensureUser(student, password, true);
   await writeFrozen(userId, student, catalogYearId, advisorId);
   return { email: student.email, name: `${student.firstName} ${student.lastName}` };
