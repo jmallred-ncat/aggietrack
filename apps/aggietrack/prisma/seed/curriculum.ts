@@ -192,6 +192,11 @@ export async function replaceCurriculum(
   validateRequirementGroups(curriculum.groups);
 
   await prisma.$transaction(async (tx) => {
+    // Preview builds share one database and can seed at the same time. Hold this
+    // until the replacement commits so a second seed waits, then deletes and
+    // recreates, instead of inserting a gen-ed category the first seed just wrote.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aggietrack.curriculum'), hashtext(${catalogYearId}))`;
+
     await tx.requirementGroup.deleteMany({ where: { catalogYearId } });
     await tx.recommendedTerm.deleteMany({ where: { catalogYearId } });
     await tx.courseAttribute.deleteMany({ where: { catalogYearId } });
