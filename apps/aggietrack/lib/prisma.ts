@@ -29,7 +29,13 @@ function createAdapter() {
     if (connectionString.includes("neon.tech")) {
         return new PrismaNeon({ connectionString });
     }
-    return new PrismaPg({ connectionString });
+    // Increase pool for load test: 500 concurrent users need more than default 10 connections
+    // PostgreSQL max_connections=100, so use 60 to leave headroom
+    return new PrismaPg({
+        connectionString,
+        max: parseInt(process.env.DATABASE_POOL_MAX || "60", 10),
+        min: parseInt(process.env.DATABASE_POOL_MIN || "10", 10),
+    });
 }
 
 function createPrismaClient() {
