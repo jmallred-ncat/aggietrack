@@ -123,19 +123,24 @@ export default function ResetPasswordForm({
                                 render={({ field, fieldState }) => (
                                     <Field data-invalid={fieldState.invalid}>
                                         <FieldLabel>New password</FieldLabel>
-                                        <InputGroup>
-                                            <InputGroupInput
-                                                {...field}
-                                                id={field.name}
-                                                aria-invalid={fieldState.invalid}
-                                                placeholder="New password"
-                                                autoComplete="new-password"
-                                                type={passwordType}
-                                            />
-                                            <InputGroupButton tabIndex={-1} onClick={() => setPasswordType((prev) => prev === "password" ? "text" : "password")}>
-                                                {passwordType === "text" ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
-                                            </InputGroupButton>
-                                        </InputGroup>
+                        <InputGroup>
+                            <InputGroupInput
+                                {...field}
+                                id={field.name}
+                                aria-invalid={fieldState.invalid}
+                                placeholder="New password"
+                                autoComplete="new-password"
+                                type={passwordType}
+                            />
+                            <InputGroupButton 
+                                tabIndex={-1} 
+                                onClick={() => setPasswordType((prev) => prev === "password" ? "text" : "password")}
+                                aria-label={passwordType === "password" ? "Show password" : "Hide password"}
+                                aria-pressed={passwordType === "text"}
+                            >
+                                {passwordType === "text" ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
+                            </InputGroupButton>
+                        </InputGroup>
                                         {fieldState.invalid && <FieldError errors={[{ message: fieldState.error?.message }]} />}
                                     </Field>
                                 )}
@@ -146,19 +151,24 @@ export default function ResetPasswordForm({
                                 render={({ field, fieldState }) => (
                                     <Field data-invalid={fieldState.invalid}>
                                         <FieldLabel>Verify password</FieldLabel>
-                                        <InputGroup>
-                                            <InputGroupInput
-                                                {...field}
-                                                id={field.name}
-                                                aria-invalid={fieldState.invalid}
-                                                placeholder="Verify password"
-                                                autoComplete="new-password"
-                                                type={verifyPasswordType}
-                                            />
-                                            <InputGroupButton tabIndex={-1} onClick={() => setVerifyPasswordType((prev) => prev === "password" ? "text" : "password")}>
-                                                {verifyPasswordType === "text" ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
-                                            </InputGroupButton>
-                                        </InputGroup>
+                        <InputGroup>
+                            <InputGroupInput
+                                {...field}
+                                id={field.name}
+                                aria-invalid={fieldState.invalid}
+                                placeholder="Verify password"
+                                autoComplete="new-password"
+                                type={verifyPasswordType}
+                            />
+                            <InputGroupButton 
+                                tabIndex={-1} 
+                                onClick={() => setVerifyPasswordType((prev) => prev === "password" ? "text" : "password")}
+                                aria-label={verifyPasswordType === "password" ? "Show confirm password" : "Hide confirm password"}
+                                aria-pressed={verifyPasswordType === "text"}
+                            >
+                                {verifyPasswordType === "text" ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
+                            </InputGroupButton>
+                        </InputGroup>
                                         {fieldState.invalid && <FieldError errors={[{ message: fieldState.error?.message }]} />}
                                     </Field>
                                 )}

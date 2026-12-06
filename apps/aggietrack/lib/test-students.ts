@@ -67,16 +67,27 @@ export const testAdvisors: TestAdvisor[] = [
 export const sarahMartinezEmail = "advisor.1@example.test";
 export const michaelChenEmail = "advisor.2@example.test";
 
-/** Avery, Jordan, and Riley. Michael Chen is not assigned to any test student. */
+/** Avery, Jordan, and Riley. */
 export const studentsAssignedToSarah = [
   "it.start@example.test",
   "it.mid@example.test",
   "it.late@example.test",
 ] as const;
 
+/** Taylor Morgan. */
+export const studentsAssignedToMichael = [
+  "it.retake-f-to-pass@example.test",
+] as const;
+
 export function assignedAdvisorEmail(studentEmail: string) {
   const normalized = studentEmail.trim().toLowerCase();
-  return (studentsAssignedToSarah as readonly string[]).includes(normalized) ? sarahMartinezEmail : null;
+  if ((studentsAssignedToSarah as readonly string[]).includes(normalized)) {
+    return sarahMartinezEmail;
+  }
+  if ((studentsAssignedToMichael as readonly string[]).includes(normalized)) {
+    return michaelChenEmail;
+  }
+  return null;
 }
 
 export type FixtureCourse = { subject: string; number: string };

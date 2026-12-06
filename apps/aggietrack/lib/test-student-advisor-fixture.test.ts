@@ -46,7 +46,7 @@ test(
       assert.equal(await advisorEmailOf("it.start@example.test"), sarahMartinezEmail);
       assert.equal(await advisorEmailOf("it.mid@example.test"), sarahMartinezEmail);
       assert.equal(await advisorEmailOf("it.late@example.test"), sarahMartinezEmail);
-      assert.equal(await advisorEmailOf("it.retake-f-to-pass@example.test"), null);
+      assert.equal(await advisorEmailOf("it.retake-f-to-pass@example.test"), michaelChenEmail);
 
       const jordan = await prisma.user.findUniqueOrThrow({
         where: { email: "it.mid@example.test" },
@@ -117,7 +117,7 @@ test(
       assert.equal(await advisorEmailOf("it.start@example.test"), sarahMartinezEmail);
       assert.equal(await advisorEmailOf("it.mid@example.test"), sarahMartinezEmail);
       assert.equal(await advisorEmailOf("it.late@example.test"), sarahMartinezEmail);
-      assert.equal(await advisorEmailOf("it.retake-f-to-pass@example.test"), null);
+      assert.equal(await advisorEmailOf("it.retake-f-to-pass@example.test"), michaelChenEmail);
       const ensured = await prisma.plannedTerm.findMany({ where: { studentId: profileId } });
       assert.equal(ensured.length, 0, "ensureTestStudents should not restore any plan");
 
@@ -125,7 +125,7 @@ test(
         where: { email: michaelChenEmail },
         include: { advisees: { select: { id: true } } },
       });
-      assert.equal(michael.advisees.length, 0);
+      assert.equal(michael.advisees.length, 1, "Michael should have Taylor as advisee");
     } finally {
       await prisma.$disconnect();
     }
