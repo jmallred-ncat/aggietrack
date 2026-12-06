@@ -1,4 +1,4 @@
-import type { TermSeason } from "./generated/prisma/client";
+import type { StudentStanding, TermSeason } from "./generated/prisma/client";
 import { planRuleViolations, type RuleCourse } from "./plan-rules";
 
 /** Companion ids accepted on one planner save. A longer list is rejected before any row is written. */
@@ -30,6 +30,8 @@ export type PlanCourseSaveInput = {
     /** Courses on another term. They do not satisfy a pair. */
     otherTermCourseIds: ReadonlySet<string>;
     onTranscriptIds: ReadonlySet<string>;
+    /** Saved class standing. Unset standing does not block a standing rule. */
+    studentStanding?: StudentStanding | null;
 };
 
 export type PlanCourseSaveDecision =
@@ -76,6 +78,7 @@ export function planCourseSave(input: PlanCourseSaveInput): PlanCourseSaveDecisi
         satisfiedCourseIds: input.satisfiedCourseIds,
         completedCourseIds: input.completedCourseIds,
         sameTermCourseIds: input.sameTermCourseIds,
+        studentStanding: input.studentStanding,
     });
     if (violations.length > 0) {
         return {

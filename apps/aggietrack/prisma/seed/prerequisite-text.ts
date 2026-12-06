@@ -1,3 +1,5 @@
+import type { StudentStanding } from "../../lib/generated/prisma/client";
+import { parseMinStanding } from "../../lib/standing-rule";
 import type { CourseRef } from "./courses";
 
 const COURSE_TOKEN = /\b([A-Z]{2,8})\s+(\d{3}[A-Z]?)\b/g;
@@ -12,6 +14,8 @@ export type PrerequisiteGroupSeed = {
     isConcurrent: boolean;
     options: CourseRef[];
     note: string | null;
+    /** Parsed once at seed time. Plan checks read this field, not the note. */
+    minStanding: StudentStanding | null;
 };
 
 function extractCourseRefs(text: string): CourseRef[] {
@@ -115,5 +119,6 @@ export function prerequisiteGroupsFor(
         isConcurrent,
         options: clause.options,
         note: clause.note,
+        minStanding: parseMinStanding(clause.note),
     }));
 }

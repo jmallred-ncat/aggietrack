@@ -56,6 +56,7 @@ function addGroup(
   options: CourseRef[],
   note: string | null,
   fromCatalog: boolean,
+  minStanding: RuleGroup["minStanding"] = null,
 ) {
   const optionRows = options.flatMap((option) => {
     const id = courseKey(option);
@@ -72,7 +73,7 @@ function addGroup(
     return current === signature;
   });
   if (existing) return;
-  list.push({ isConcurrent, fromCatalog, options: optionRows, note });
+  list.push({ isConcurrent, fromCatalog, options: optionRows, note, minStanding });
   groups.set(key, list);
 }
 
@@ -87,7 +88,7 @@ function loadGroups(seeds: PrerequisiteGroupSeed[]) {
   }
   for (const group of seeds) {
     if (group.isConcurrent && group.options.length === 1) continue;
-    addGroup(group.course, group.isConcurrent, group.options, group.note, group.isConcurrent);
+    addGroup(group.course, group.isConcurrent, group.options, group.note, group.isConcurrent, group.minStanding);
   }
 }
 
@@ -102,7 +103,7 @@ function ruleCourse(course: CourseRef): RuleCourse {
     code: displayCode(course),
     isLab: info.isLab,
     offeredIn: info.offeredIn,
-    groups: (groups.get(key) ?? []).map(({ isConcurrent, fromCatalog, options, note }) => ({ isConcurrent, fromCatalog, options, note })),
+    groups: (groups.get(key) ?? []).map(({ isConcurrent, fromCatalog, options, note, minStanding }) => ({ isConcurrent, fromCatalog, options, note, minStanding })),
     prerequisitesNeedAdvisorReview: coursePrerequisitesNeedAdvisorReview(
       (groups.get(key) ?? []).map((group) => ({
         isConcurrent: group.isConcurrent,
@@ -140,6 +141,7 @@ function checkPlan(courses: FixtureCourse[], season: TermSeason, termLabel: stri
     termLabel,
     satisfiedCourseIds: standing.satisfied,
     completedCourseIds: standing.completed,
+    studentStanding: standing.student.standing,
   });
 }
 
@@ -328,14 +330,16 @@ test("CST 300 can be planned because the malformed catalog sentence is not a pre
   });
   assert.deepEqual(violations, []);
 
-  const standing = ruleCourse({ subject: "CST", number: "317" });
-  assert.equal(standing.prerequisitesNeedAdvisorReview, false);
+  const juniorCourse = ruleCourse({ subject: "CST", number: "317" });
+  assert.equal(juniorCourse.prerequisitesNeedAdvisorReview, false);
+  assert.equal(juniorCourse.groups.some((group) => group.minStanding === "JUNIOR"), true);
   assert.deepEqual(planRuleViolations({
-    courses: [standing],
+    courses: [juniorCourse],
     season: TermSeason.SPRING,
     termLabel: "Spring 2027",
     satisfiedCourseIds: new Set(),
     completedCourseIds: new Set(),
+    studentStanding: null,
   }), []);
 });
 

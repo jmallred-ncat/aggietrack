@@ -68,6 +68,7 @@ export default async function AdvisorPlanPage({
                                     isConcurrent: true,
                                     fromCatalog: true,
                                     note: true,
+                                    minStanding: true,
                                     options: {
                                         select: {
                                             requires: { select: { id: true, subject: true, number: true, isLab: true } },

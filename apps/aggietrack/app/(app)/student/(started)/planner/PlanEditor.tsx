@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { RuleViolationAlert } from "@/components/rule-violation-alert";
 import { courseMatchesSearch } from "@/lib/course-search";
+import { cn } from "@/lib/utils";
 import type { PlannedTermStatus } from "@/lib/generated/prisma/client";
 import type { HandbookReference } from "@/lib/handbook-guidance";
 import { announcePlanViolations, finishPlanSave, type PlanSaveResult } from "@/lib/plan-save";
@@ -30,6 +31,8 @@ type CatalogCourse = {
     credits: number;
     requirements: string[];
     requiresCourseOverride?: boolean;
+    /** Server standing sentence. Set when saved standing is below the catalog rule. */
+    standingMessage?: string | null;
 };
 
 function RequirementNames({ requirements }: { requirements: string[] }) {
@@ -334,10 +337,20 @@ export default function PlanEditor({
                                     <li key={course.id} className="border-b border-border last:border-b-0">
                                         <button
                                             type="button"
-                                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-                                            disabled={pending}
+                                            className={cn(
+                                                "flex w-full items-center gap-2 px-3 py-2 text-left text-sm",
+                                                course.standingMessage
+                                                    ? "cursor-not-allowed text-gray-600 dark:text-gray-400"
+                                                    : "hover:bg-muted",
+                                            )}
+                                            disabled={pending || Boolean(course.standingMessage)}
+                                            aria-label={course.standingMessage
+                                                ? `${course.subject} ${course.number}. ${course.standingMessage}`
+                                                : `Add ${course.subject} ${course.number}`}
                                             onMouseDown={(event) => event.preventDefault()}
-                                            onClick={() => runCourseChange(
+                                            onClick={() => {
+                                                if (course.standingMessage) return;
+                                                runCourseChange(
                                                 () => addPlannedCourse(termId, course.id, [], shown?.revision),
                                                 `${course.subject} ${course.number} added`,
                                                 (result) => {
@@ -362,14 +375,22 @@ export default function PlanEditor({
                                                     revision,
                                                 }));
                                                 },
-                                            )}
+                                            );
+                                            }}
                                         >
                                             <Badge className="font-mono">{course.subject} {course.number}</Badge>
                                             <span className="min-w-0 flex-1">
                                                 <span className="block truncate">{course.title}</span>
-                                                <RequirementNames requirements={course.requirements} />
+                                                {course.standingMessage ? (
+                                                    <span className="block truncate text-xs font-normal text-gray-600 dark:text-gray-400">{course.standingMessage}</span>
+                                                ) : (
+                                                    <RequirementNames requirements={course.requirements} />
+                                                )}
                                             </span>
-                                            <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{course.credits} credits</span>
+                                            <span className={cn(
+                                                "ml-auto shrink-0 tabular-nums",
+                                                course.standingMessage ? "text-gray-600 dark:text-gray-400" : "text-muted-foreground",
+                                            )}>{course.credits} credits</span>
                                         </button>
                                     </li>
                                 ))}

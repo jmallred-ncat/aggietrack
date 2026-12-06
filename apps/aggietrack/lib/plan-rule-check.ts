@@ -21,6 +21,7 @@ const ruleCourseSelect = {
             isConcurrent: true,
             fromCatalog: true,
             note: true,
+            minStanding: true,
             options: {
                 select: {
                     requires: {
@@ -59,13 +60,20 @@ export async function violationsForTerm(
     });
     if (!plan) return [];
 
-    const standing = await courseStandingBefore(studentId, plan.term.startsOn, db);
+    const [courseProgress, profile] = await Promise.all([
+        courseStandingBefore(studentId, plan.term.startsOn, db),
+        db.studentProfile.findUnique({
+            where: { id: studentId },
+            select: { standing: true },
+        }),
+    ]);
     return planRuleViolations({
         courses: plan.courses.map((row) => toRuleCourse(row.course)),
         season: plan.term.season,
         termLabel: academicTermLabel(plan.term),
-        satisfiedCourseIds: standing.satisfied,
-        completedCourseIds: standing.completed,
+        satisfiedCourseIds: courseProgress.satisfied,
+        completedCourseIds: courseProgress.completed,
+        studentStanding: profile?.standing ?? null,
     });
 }
 

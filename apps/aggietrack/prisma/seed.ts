@@ -142,9 +142,10 @@ async function replacePrerequisiteGroups(
     optionIds: string[],
     note: string | null,
     fromCatalog: boolean,
+    minStanding: PrerequisiteGroupSeed["minStanding"] = null,
   ) {
-    const key = `${courseId}|${isConcurrent}|${fromCatalog}|${[...optionIds].sort().join(",")}|${note ?? ""}`;
-    if (seen.has(key) || (optionIds.length === 0 && !note)) {
+    const key = `${courseId}|${isConcurrent}|${fromCatalog}|${[...optionIds].sort().join(",")}|${note ?? ""}|${minStanding ?? ""}`;
+    if (seen.has(key) || (optionIds.length === 0 && !note && !minStanding)) {
       return;
     }
     seen.add(key);
@@ -159,6 +160,7 @@ async function replacePrerequisiteGroups(
         fromCatalog,
         sortOrder,
         note,
+        minStanding,
         options: {
           create: optionIds.map((requiresId) => ({ requiresId })),
         },
@@ -195,7 +197,7 @@ async function replacePrerequisiteGroups(
       continue;
     }
 
-    await createGroup(courseId, group.isConcurrent, optionIds, group.note, group.isConcurrent);
+    await createGroup(courseId, group.isConcurrent, optionIds, group.note, group.isConcurrent, group.minStanding);
   }
 }
 

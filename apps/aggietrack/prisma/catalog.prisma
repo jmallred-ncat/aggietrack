@@ -70,6 +70,8 @@ model PrerequisiteGroup {
   sortOrder    Int                  @default(0)
   /// Catalog text that completed courses cannot prove: scores, standing, consent, or "or higher".
   note         String?
+  /// Minimum class standing parsed from the catalog sentence. A note does not replace this.
+  minStanding  StudentStanding?
   options      CoursePrerequisite[]
 
   createdAt DateTime @default(now())

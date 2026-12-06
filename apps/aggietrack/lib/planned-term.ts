@@ -4,6 +4,7 @@ import { planCoursesLocked } from "./plan-status";
 import type { AcademicTerm, Prisma, TermSeason, TranscriptSource } from "./generated/prisma/client";
 import { selectPlannableCourses } from "./plannable-courses";
 import { coursePrerequisitesNeedAdvisorReview } from "./prerequisites";
+import { standingViolation } from "./standing-rule";
 import { prisma } from "./prisma";
 import { requireStudentProfile } from "./student";
 
@@ -269,6 +270,7 @@ export async function getStudentPlannedTerm(termId: string) {
                                     isConcurrent: true,
                                     fromCatalog: true,
                                     note: true,
+                                    minStanding: true,
                                     options: {
                                         select: {
                                             requires: {
@@ -306,6 +308,7 @@ export async function getPlannableCourses(term: { id: string; season: TermSeason
                         isConcurrent: true,
                         fromCatalog: true,
                         note: true,
+                        minStanding: true,
                         options: { select: { requiresId: true } },
                     },
                 },
@@ -357,6 +360,7 @@ export async function getPlannableCourses(term: { id: string; season: TermSeason
                 fromCatalog: group.fromCatalog,
                 optionIds: group.options.map((option) => option.requiresId),
                 note: group.note,
+                minStanding: group.minStanding,
             })),
         })),
         term.season,
@@ -364,5 +368,15 @@ export async function getPlannableCourses(term: { id: string; season: TermSeason
         onThisPlan,
         onAnotherPlan,
         onTranscript,
-    ).map(({ id, subject, number, title, credits }) => ({ id, subject, number, title, credits }));
+    ).map((course) => ({
+        id: course.id,
+        subject: course.subject,
+        number: course.number,
+        title: course.title,
+        credits: course.credits,
+        standingMessage: standingViolation(
+            { code: `${course.subject} ${course.number}`, groups: course.prerequisiteGroups },
+            profile.standing,
+        ),
+    }));
 }
