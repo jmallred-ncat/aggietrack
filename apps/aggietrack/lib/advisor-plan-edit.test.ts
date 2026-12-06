@@ -570,4 +570,110 @@ describe("Advisor plan editing", () => {
         const removeNote = notes.find(n => n.body.includes("Advisor removed"));
         assert.ok(removeNote, "Should have remove note");
     });
+
+    it("allows adding courses not already on the plan (T-16)", async () => {
+        // Test adding CST 300, which is not on the plan
+        const cst300 = await prisma.course.findFirst({
+            where: { subject: "CST", number: "300" },
+        });
+        assert.ok(cst300, "CST 300 not found in catalog");
+
+        const result = await prisma.$transaction(async (tx) => {
+            return advisorAddCourse(
+                {
+                    advisorId,
+                    advisorName: "Sarah Martinez",
+                    studentId,
+                    plannedTermId,
+                    courseId: cst300.id,
+                    companionIds: [],
+                    expectedRevision: currentRevision,
+                    requestId: crypto.randomUUID(),
+                },
+                tx as never,
+                undefined,
+                async () => null,
+                async () => false,
+            );
+        });
+
+        assert.ok(result.success, `Should allow adding off-plan course: ${result.success ? "" : result.error}`);
+        assert.ok(result.added?.includes(cst300.id), "CST 300 should be in added list");
+
+        // Verify it appears on the plan
+        const courses = await prisma.plannedCourse.findMany({
+            where: { plannedTermId },
+        });
+        assert.strictEqual(courses.length, 1);
+        assert.strictEqual(courses[0].courseId, cst300.id);
+
+        // Verify audit note was created
+        const notes = await prisma.planNote.findMany({
+            where: { plannedTermId },
+        });
+        assert.ok(notes.some(n => n.body.includes("Advisor added") && n.body.includes("CST 300")));
+    });
+
+    it("validates prerequisites for added courses (T-18)", async () => {
+        // CST 212 requires CST 112 or CST 120
+        const cst212 = await prisma.course.findFirst({
+            where: { subject: "CST", number: "212" },
+        });
+        assert.ok(cst212, "CST 212 not found in catalog");
+
+        const result = await prisma.$transaction(async (tx) => {
+            return advisorAddCourse(
+                {
+                    advisorId,
+                    advisorName: "Sarah Martinez",
+                    studentId,
+                    plannedTermId,
+                    courseId: cst212.id,
+                    companionIds: [],
+                    expectedRevision: currentRevision,
+                    requestId: crypto.randomUUID(),
+                },
+                tx as never,
+                undefined,
+                async () => null,
+                async () => false,
+            );
+        });
+
+        assert.ok(!result.success, "Should reject course with unmet prerequisites");
+        assert.ok(result.violations && result.violations.length > 0, "Should return prerequisite violation message");
+
+        // Verify no courses were added
+        const courses = await prisma.plannedCourse.findMany({
+            where: { plannedTermId },
+        });
+        assert.strictEqual(courses.length, 0);
+    });
+
+    it("rejects invalid course codes", async () => {
+        // Try to add a course with an invalid ID (simulate what happens when UI searches for non-existent course)
+        const fakeId = "00000000-0000-0000-0000-000000000000";
+        
+        const result = await prisma.$transaction(async (tx) => {
+            return advisorAddCourse(
+                {
+                    advisorId,
+                    advisorName: "Sarah Martinez",
+                    studentId,
+                    plannedTermId,
+                    courseId: fakeId,
+                    companionIds: [],
+                    expectedRevision: currentRevision,
+                    requestId: crypto.randomUUID(),
+                },
+                tx as never,
+                undefined,
+                async () => null,
+                async () => false,
+            );
+        });
+
+        assert.ok(!result.success, "Should reject invalid course ID");
+        assert.ok(result.error.includes("could not be added"), "Should return appropriate error message");
+    });
 });

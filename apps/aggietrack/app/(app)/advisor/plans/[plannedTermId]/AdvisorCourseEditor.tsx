@@ -35,7 +35,7 @@ type Course = {
     number: string;
     title: string;
     credits: number;
-    isLab: boolean;
+    isLab?: boolean;
 };
 
 type AdvisorCourseEditorProps = {
@@ -45,7 +45,8 @@ type AdvisorCourseEditorProps = {
     termLabel: string;
     status: string;
     revision: number;
-    courses: Course[];
+    onPlanCourses: Course[];
+    catalogCourses: Course[];
     canEdit: boolean;
 };
 
@@ -56,7 +57,8 @@ export function AdvisorCourseEditor({
     termLabel,
     status,
     revision,
-    courses,
+    onPlanCourses,
+    catalogCourses,
     canEdit,
 }: AdvisorCourseEditorProps) {
     const router = useRouter();
@@ -130,8 +132,9 @@ export function AdvisorCourseEditor({
     }
 
     function confirmAdd() {
-        // Parse course code from search (e.g., "CST 130")
-        const parts = courseSearch.trim().toUpperCase().split(/\s+/);
+        // Parse course code from search (e.g., "CST 130", "cst300", "CST  130")
+        const normalizedSearch = courseSearch.trim().replace(/\s+/g, " ").toUpperCase();
+        const parts = normalizedSearch.split(/\s+/);
         if (parts.length < 2) {
             setAlert({
                 title: "Invalid course code",
@@ -143,11 +146,9 @@ export function AdvisorCourseEditor({
         const subject = parts[0];
         const number = parts[1];
 
-        // Find course by code
-        // Note: In a full implementation, this would search all available courses,
-        // not just the ones already on the plan
-        const matchingCourse = courses.find(
-            c => c.subject === subject && c.number === number
+        // Search the full catalog (case-insensitive, space-insensitive)
+        const matchingCourse = catalogCourses.find(
+            c => c.subject.toUpperCase() === subject && c.number.toUpperCase() === number
         );
 
         if (!matchingCourse) {
@@ -232,11 +233,11 @@ export function AdvisorCourseEditor({
                     </Button>
                 </div>
 
-                {courses.length > 0 && (
+                {onPlanCourses.length > 0 && (
                     <div className="space-y-2">
                         <p className="text-sm font-medium">Remove a course:</p>
                         <div className="space-y-1">
-                            {courses.map((course) => (
+                            {onPlanCourses.map((course) => (
                                 <div
                                     key={course.id}
                                     className="flex items-center justify-between rounded-lg border p-2"

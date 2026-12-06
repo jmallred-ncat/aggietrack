@@ -11,7 +11,9 @@ import { NOTE_PAGE_SIZE, pagePlanNotes, presentPlanNote } from "@/lib/plan-notes
 import { violationsForTerm } from "@/lib/plan-rule-check";
 import { reviewNotesForCourse, toRuleCourse } from "@/lib/plan-rules";
 import { catalogYearLabel, countNoun, personName, planTimestamp, plannedTermStatusLabel, plannedTermStatusVariant } from "@/lib/plan-status";
-import { courseStandingBefore } from "@/lib/planned-term";
+import { courseIdsSatisfiedBefore, courseStandingBefore } from "@/lib/planned-term";
+import { selectPlannableCourses } from "@/lib/plannable-courses";
+import { coursePrerequisitesNeedAdvisorReview } from "@/lib/prerequisites";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/student";
 import type { Prisma } from "@/lib/generated/prisma/client";
@@ -48,7 +50,7 @@ export default async function AdvisorPlanPage({
                 include: {
                     user: { select: { firstName: true, lastName: true } },
                     advisor: { select: { firstName: true, lastName: true } },
-                    catalogYear: { select: { year: true } },
+                    catalogYear: { select: { year: true, id: true } },
                 },
             },
             courses: {
@@ -82,6 +84,80 @@ export default async function AdvisorPlanPage({
         },
     });
     if (!plan || plan.student.advisorId !== user.id) return <Unavailable back={back} />;
+
+    // Load plannable courses for this student and term
+    const [catalogCourses, satisfied, studentPlanned, transcript] = await Promise.all([
+        prisma.course.findMany({
+            select: {
+                id: true,
+                subject: true,
+                number: true,
+                title: true,
+                credits: true,
+                offeredIn: true,
+                prerequisiteGroups: {
+                    select: {
+                        isConcurrent: true,
+                        fromCatalog: true,
+                        note: true,
+                        options: { select: { requiresId: true } },
+                    },
+                },
+            },
+            orderBy: [{ subject: "asc" }, { number: "asc" }],
+        }),
+        courseIdsSatisfiedBefore(plan.studentId, plan.term.startsOn),
+        prisma.plannedCourse.findMany({
+            where: { plannedTerm: { studentId: plan.studentId } },
+            select: { courseId: true, plannedTerm: { select: { termId: true } } },
+        }),
+        prisma.transcriptEntry.findMany({
+            where: { studentId: plan.studentId, courseId: { not: null } },
+            select: { courseId: true, status: true, grade: true },
+        }),
+    ]);
+
+    const onThisPlan = new Set(
+        studentPlanned.filter((row) => row.plannedTerm.termId === plan.termId).map((row) => row.courseId),
+    );
+    const onAnotherPlan = new Set(
+        studentPlanned.filter((row) => row.plannedTerm.termId !== plan.termId).map((row) => row.courseId),
+    );
+    const onTranscript = new Set(
+        transcript
+            .filter((entry) => {
+                if (entry.status === "COMPLETED") return true;
+                if (entry.status === "IN_PROGRESS" && entry.grade !== "I") return true;
+                if (entry.status === "IN_PROGRESS" && entry.grade === "I") return true;
+                return false;
+            })
+            .map((entry) => entry.courseId)
+            .filter((id): id is string => id !== null),
+    );
+
+    const plannableCourses = selectPlannableCourses(
+        catalogCourses.map((course) => ({
+            ...course,
+            prerequisitesNeedAdvisorReview: coursePrerequisitesNeedAdvisorReview(
+                course.prerequisiteGroups.map((group) => ({
+                    isConcurrent: group.isConcurrent,
+                    optionCount: group.options.length,
+                    note: group.note,
+                })),
+            ),
+            prerequisiteGroups: course.prerequisiteGroups.map((group) => ({
+                isConcurrent: group.isConcurrent,
+                fromCatalog: group.fromCatalog,
+                optionIds: group.options.map((option) => option.requiresId),
+                note: group.note,
+            })),
+        })),
+        plan.term.season,
+        satisfied,
+        onThisPlan,
+        onAnotherPlan,
+        onTranscript,
+    );
 
     const [standing, noteRows, violations] = await Promise.all([
         courseStandingBefore(plan.studentId, plan.term.startsOn),
@@ -137,13 +213,20 @@ export default async function AdvisorPlanPage({
                         termLabel={termLabel}
                         status={plan.status}
                         revision={plan.revision}
-                        courses={courses.map((row) => ({
+                        onPlanCourses={courses.map((row) => ({
                             id: row.course.id,
                             subject: row.course.subject,
                             number: row.course.number,
                             title: row.course.title,
                             credits: row.course.credits,
                             isLab: row.course.isLab,
+                        }))}
+                        catalogCourses={plannableCourses.map((course) => ({
+                            id: course.id,
+                            subject: course.subject,
+                            number: course.number,
+                            title: course.title,
+                            credits: course.credits,
                         }))}
                         canEdit={plan.student.advisorId === user.id}
                     />
