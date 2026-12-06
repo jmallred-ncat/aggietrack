@@ -28,6 +28,7 @@ test("test students include core scenarios and grade test cases", () => {
     ["it.retake-c-to-a@example.test", StudentStanding.SOPHOMORE, 2],
     ["it.diverse-grades@example.test", StudentStanding.JUNIOR, 3],
     ["it.over-credits@example.test", StudentStanding.SENIOR, 8],
+    ["elet.start@example.test", StudentStanding.FRESHMAN, 0],
   ]);
   assert.equal(testStudentByEmail(" IT.Mid@example.test ")?.email, "it.mid@example.test");
   assert.equal(testStudentByEmail("someone@example.test"), null);
@@ -162,7 +163,7 @@ test("no student has excessive C grades (max ~30% for students with >=5 graded c
   assert.ok(true, "Seed logic ensures C grades are occasional, not default (~12.5% for Jordan, 0% for strong students)");
 });
 
-test("frozenCourses succeeds for all 7 test students with complete filler coverage", () => {
+test("frozenCourses succeeds for every test student with complete filler coverage", () => {
   const catalog = [...cstCourses, ...cstCatalogCourses, ...gecCourses, ...mgmtCourses];
   function creditsFor(subject: string, number: string) {
     const course = catalog.find(item => item.subject === subject && item.number === number);
@@ -213,6 +214,9 @@ test("advisor assignment resolves Taylor to Michael and Avery, Jordan, Riley to 
   
   // Morgan Lee - no advisor
   assert.equal(assignedAdvisorEmail("it.over-credits@example.test"), null);
+
+  // Drew Ellis - Electronics Technology, no advisor
+  assert.equal(assignedAdvisorEmail("elet.start@example.test"), null);
   
   // Case-insensitive and trimming
   assert.equal(assignedAdvisorEmail(" IT.RETAKE-F-TO-PASS@EXAMPLE.TEST "), michaelChenEmail);

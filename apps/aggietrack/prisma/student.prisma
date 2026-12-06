@@ -27,6 +27,9 @@ model StudentProfile {
   /// Preview only. The next planner add or remove consumes this. "fail" or "delay:<seconds>".
   plannerWriteFault String?
 
+  /// Noon UTC date a test student treats as today. Ignored on production and for every other account.
+  testClockOn DateTime?
+
   transcript   TranscriptEntry[]
   plannedTerms PlannedTerm[]
   appointments    AdvisingAppointment[]

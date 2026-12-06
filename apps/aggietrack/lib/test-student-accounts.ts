@@ -6,6 +6,7 @@ import { describeFixtureLoad, runFixtureLoad, type FixtureAttempt } from "./tran
 import { prisma } from "./prisma";
 import { plannerWriteFaultValue } from "./planner-write";
 import { testPlanNoteDeleteWhere } from "./test-plan-notes";
+import { formatTestClockDate, parseTestClockDate } from "./test-clock";
 import { assignedAdvisorEmail, authorizeTestStudents, bearerSecret, jordanSubmittedPlan, nextRegistrationTerm, sarahMartinezEmail, testAccountByEmail, testAdvisorByEmail, testStudentByEmail, testStudents, testAdvisors, type FrozenCourse, type TestStudent, type TestAdvisor } from "./test-students";
 import { academicTerms } from "../prisma/seed/academic-terms";
 
@@ -34,12 +35,16 @@ export function guardTestStudents(request: Request, email?: string, requireEmail
   return process.env.TEST_STUDENT_PASSWORD as string;
 }
 
-async function infoCatalogYearId() {
-  const year = await prisma.catalogYear.findFirst({
-    where: { year: 2025, program: { shortName: "INFO" } },
+async function catalogYearIdFor(student: TestStudent, db: Db = prisma) {
+  const shortName = student.program ?? "INFO";
+  const year = await db.catalogYear.findFirst({
+    where: { year: 2025, program: { shortName } },
     select: { id: true },
   });
-  if (!year) throw new TestStudentError("Information Technology 2025 is not loaded.", 500);
+  if (!year) {
+    const name = shortName === "ELET" ? "Electronics Technology" : "Information Technology";
+    throw new TestStudentError(`${name} 2025 is not loaded.`, 500);
+  }
   return year.id;
 }
 
@@ -363,8 +368,8 @@ async function writeFrozen(userId: string, student: TestStudent, catalogYearId: 
   await prisma.$transaction(async tx => {
     const profile = await tx.studentProfile.upsert({
       where: { userId },
-      create: { userId, catalogYearId, standing: student.standing, startConfirmedAt: frozenAt, advisorId },
-      update: { catalogYearId, standing: student.standing, startConfirmedAt: frozenAt, advisorId, expectedGradTermId: null, notTakingTermId: null, bannerId: null, plannerWriteFault: null },
+      create: { userId, catalogYearId, standing: student.standing, startConfirmedAt: frozenAt, advisorId, testClockOn: null },
+      update: { catalogYearId, standing: student.standing, startConfirmedAt: frozenAt, advisorId, expectedGradTermId: null, notTakingTermId: null, bannerId: null, plannerWriteFault: null, testClockOn: null },
     });
     // Replace whatever is already there. A second reset of a frozen student deletes these rows, then writes the same fixture again.
     await tx.plannedCourse.deleteMany({ where: { plannedTerm: { studentId: profile.id } } });
@@ -511,7 +516,6 @@ function transcriptRow(
 
 export async function ensureTestStudents(request: Request) {
   const password = guardTestStudents(request);
-  const catalogYearId = await infoCatalogYearId();
   
   const succeeded: string[] = [];
   const failed: Array<{ email: string; error: string }> = [];
@@ -535,7 +539,7 @@ export async function ensureTestStudents(request: Request) {
       const advisorId = advisorEmail ? advisorIds.get(advisorEmail) ?? null : null;
       if (advisorEmail && !advisorId) throw new TestStudentError("Sarah Martinez could not be prepared.", 500);
       const profile = await prisma.studentProfile.findUnique({ where: { userId }, select: { id: true } });
-      if (!profile) await writeFrozen(userId, student, catalogYearId, advisorId);
+      if (!profile) await writeFrozen(userId, student, await catalogYearIdFor(student), advisorId);
       else {
         await prisma.studentProfile.update({ where: { id: profile.id }, data: { advisorId } });
       }
@@ -552,13 +556,20 @@ export async function ensureTestStudents(request: Request) {
 
   const profiles = await prisma.studentProfile.findMany({
     where: { user: { email: { in: testStudents.map((student) => student.email) } } },
-    select: { plannerWriteFault: true, user: { select: { email: true } } },
+    select: { plannerWriteFault: true, testClockOn: true, user: { select: { email: true } } },
   });
   const faults: Record<string, string | null> = {};
-  for (const student of testStudents) faults[student.email] = null;
-  for (const profile of profiles) faults[profile.user.email] = profile.plannerWriteFault;
+  const clocks: Record<string, string | null> = {};
+  for (const student of testStudents) {
+    faults[student.email] = null;
+    clocks[student.email] = null;
+  }
+  for (const profile of profiles) {
+    faults[profile.user.email] = profile.plannerWriteFault;
+    clocks[profile.user.email] = profile.testClockOn ? formatTestClockDate(profile.testClockOn) : null;
+  }
 
-  return { succeeded, failed, faults };
+  return { succeeded, failed, faults, clocks };
 }
 
 export async function armPlannerWriteFault(request: Request, email: string, fault: unknown, seconds: unknown) {
@@ -580,6 +591,27 @@ export async function armPlannerWriteFault(request: Request, email: string, faul
     data: { plannerWriteFault: stored.value },
   });
   return { email: student.email, fault: stored.value };
+}
+
+export async function setTestStudentClock(request: Request, email: string, raw: unknown) {
+  guardTestStudents(request, email, true);
+  if (process.env.VERCEL_ENV === "production") {
+    throw new TestStudentError("Test students are not available on the live site.", 403);
+  }
+  const student = testStudentByEmail(email);
+  if (!student) throw new TestStudentError("That is not a test student.", 400);
+  const parsed = parseTestClockDate(raw);
+  if (!parsed.ok) throw new TestStudentError(parsed.error, 400);
+  const profile = await prisma.studentProfile.findFirst({
+    where: { user: { email: student.email } },
+    select: { id: true },
+  });
+  if (!profile) throw new TestStudentError("Reset this student before setting the clock.", 400);
+  await prisma.studentProfile.update({
+    where: { id: profile.id },
+    data: { testClockOn: parsed.date },
+  });
+  return { email: student.email, clock: parsed.date ? formatTestClockDate(parsed.date) : null };
 }
 
 export async function resetTestStudent(request: Request, email: string) {
@@ -614,7 +646,7 @@ export async function resetTestStudent(request: Request, email: string) {
   
   const student = testStudentByEmail(email);
   if (!student) throw new TestStudentError("That is not a test account.", 400);
-  const catalogYearId = await infoCatalogYearId();
+  const catalogYearId = await catalogYearIdFor(student);
   const advisorEmail = assignedAdvisorEmail(student.email);
   const advisorId = advisorEmail ? (await ensureUser(testAdvisorByEmail(advisorEmail)!, password, false)) : null;
   const userId = await ensureUser(student, password, true);
@@ -664,7 +696,7 @@ export async function loadTestTranscriptFixture(request: Request, email: string,
       const password = guardTestStudents(request, described.email, true);
       let catalogYearId: string;
       try {
-        catalogYearId = await infoCatalogYearId();
+        catalogYearId = await catalogYearIdFor(student);
       } catch (error) {
         if (error instanceof TestStudentError) {
           throw new TestStudentError(`${error.message} The account was not changed.`, error.status);

@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { getTranscript } from "@/lib/transcript";
 import { formatProgramName } from "@/lib/program";
 import { getSessionUser, requireStudentProfile } from "@/lib/student";
+import { studentNow } from "@/lib/test-clock";
 import { CheckSquareIcon, FlaskIcon } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 
@@ -20,7 +21,7 @@ export default async function Dashboard() {
     const user = await getSessionUser();
     const profile = await requireStudentProfile();
 
-    const now = new Date();
+    const now = await studentNow(profile.id);
     const [terms, plans, progress, transcript, graduation] = await Promise.all([
         prisma.academicTerm.findMany({ orderBy: { startsOn: "asc" } }),
         prisma.plannedTerm.findMany({

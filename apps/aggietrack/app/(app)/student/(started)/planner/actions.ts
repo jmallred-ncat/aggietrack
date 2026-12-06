@@ -27,6 +27,7 @@ import {
 } from "@/lib/planner-write";
 import { prisma } from "@/lib/prisma";
 import { requireStudentProfile } from "@/lib/student";
+import { studentNow } from "@/lib/test-clock";
 import { z } from "zod";
 
 async function unclaimedPlanMessage(tx: Prisma.TransactionClient, id: string, studentId: string, missing: string) {
@@ -47,8 +48,12 @@ function refreshPlans() {
 }
 
 async function semesterInSessionNow() {
-    const terms = await prisma.academicTerm.findMany();
-    return semesterInSession(terms);
+    const profile = await requireStudentProfile();
+    const [terms, now] = await Promise.all([
+        prisma.academicTerm.findMany(),
+        studentNow(profile.id),
+    ]);
+    return semesterInSession(terms, now);
 }
 
 export async function planCurrentSemester(termId: string) {

@@ -87,9 +87,10 @@ test("test student GPAs and honors are deterministic and documented", () => {
     "Casey Parker: GPA 3.61, adjusted 3.61, 32 resident hours, on track for Magna Cum Laude",
     "Alex Rivera: GPA 2.83, adjusted 2.83, 40 resident hours, no honor",
     "Morgan Lee: GPA 3.98, adjusted 3.98, 114 resident hours, Summa Cum Laude pace",
+    "Drew Ellis: no GPA, no honor (Electronics Technology, no transcript)",
   ];
   
-  assert.ok(expectedValues.length === 7, "All 7 test students have documented GPA and honors expectations");
+  assert.ok(expectedValues.length === 8, "All 8 test students have documented GPA and honors expectations");
   assert.ok(true, "GPA and honors values are deterministic, not random");
 });
 

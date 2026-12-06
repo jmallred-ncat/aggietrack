@@ -17,6 +17,7 @@ export const testStudentCards: TestStudentCard[] = [
   { email: "it.retake-c-to-a@example.test", name: "Casey Parker", place: "Information Technology 2025. Sophomore: 32 credits, 26.7%, GPA 3.61. W then A on CST 130.", role: "student" },
   { email: "it.diverse-grades@example.test", name: "Alex Rivera", place: "Information Technology 2025. Junior: 44 credits, 36.7%, GPA 2.83. P, TR, W, I, and F, plus JOUR 101 typed into a free elective.", role: "student" },
   { email: "it.over-credits@example.test", name: "Morgan Lee", place: "Information Technology 2025. Senior: 120 credits, 100%, GPA 3.98. Mostly A, with A- in ENGL 101 and ECON 200. ENGL 100 and MATH 224 transfer.", role: "student" },
+  { email: "elet.start@example.test", name: "Drew Ellis", place: "Electronics Technology 2025. Just started, with no prior coursework (0 credits).", role: "student" },
 ];
 
 export const testAdvisorCards: TestStudentCard[] = [
@@ -102,8 +103,8 @@ export function fixtureLoadResult(body: unknown) {
   };
 }
 
-export function accountsBusy(flags: { pending: string; pendingAll: boolean; pendingNotes: boolean; arming: string; loading: string }) {
-  return flags.pending !== "" || flags.pendingAll || flags.pendingNotes || flags.arming !== "" || flags.loading !== "";
+export function accountsBusy(flags: { pending: string; pendingAll: boolean; pendingNotes: boolean; arming: string; loading: string; clocking?: string }) {
+  return flags.pending !== "" || flags.pendingAll || flags.pendingNotes || flags.arming !== "" || flags.loading !== "" || (flags.clocking ?? "") !== "";
 }
 
 export function tryBegin(lock: { current: boolean }) {
@@ -134,6 +135,22 @@ export function faultRequest(choice: string): { fault: "off" | "fail" | "delay";
   return null;
 }
 
+export function clockRequest(date: string): { clock: string | null } | null {
+  const trimmed = date.trim();
+  if (trimmed === "") return { clock: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  return { clock: trimmed };
+}
+
+export function clockMap(body: unknown) {
+  const clocks: Record<string, string | null> = {};
+  if (!body || typeof body !== "object" || !("clocks" in body)) return clocks;
+  const value = (body as { clocks?: unknown }).clocks;
+  if (!value || typeof value !== "object") return clocks;
+  for (const [email, clock] of Object.entries(value)) clocks[email] = typeof clock === "string" ? clock : null;
+  return clocks;
+}
+
 export function plannerFaultMap(body: unknown) {
   const faults: Record<string, string | null> = {};
   if (!body || typeof body !== "object" || !("faults" in body)) return faults;
@@ -155,7 +172,7 @@ export function testStudentByEmail(email: string) {
   return testAccountCards.find(account => account.email === normalized) ?? null;
 }
 
-export function aggietrackRequest(path: "/api/test-students/ensure" | "/api/test-students/reset" | "/api/test-students/reset-plan-notes" | "/api/test-students/load-fixture" | "/api/test-students/write-fault" | "/api/test-students/stats", config: { origin: string; secret: string }, email?: string, extra?: Record<string, unknown>) {
+export function aggietrackRequest(path: "/api/test-students/ensure" | "/api/test-students/reset" | "/api/test-students/reset-plan-notes" | "/api/test-students/load-fixture" | "/api/test-students/write-fault" | "/api/test-students/stats" | "/api/test-students/clock", config: { origin: string; secret: string }, email?: string, extra?: Record<string, unknown>) {
   return new Request(new URL(path, config.origin), {
     method: "POST",
     headers: { Authorization: `Bearer ${config.secret}`, "Content-Type": "application/json" },
@@ -164,12 +181,12 @@ export function aggietrackRequest(path: "/api/test-students/ensure" | "/api/test
   });
 }
 
-export async function callAggieTrack(path: "/api/test-students/ensure" | "/api/test-students/reset" | "/api/test-students/reset-plan-notes" | "/api/test-students/load-fixture" | "/api/test-students/write-fault" | "/api/test-students/stats", email?: string, extra?: Record<string, unknown>) {
+export async function callAggieTrack(path: "/api/test-students/ensure" | "/api/test-students/reset" | "/api/test-students/reset-plan-notes" | "/api/test-students/load-fixture" | "/api/test-students/write-fault" | "/api/test-students/stats" | "/api/test-students/clock", email?: string, extra?: Record<string, unknown>) {
   const config = testStudentConfig();
   if (!config.ready) throw new Error("Set TEST_STUDENT_PASSWORD and TEST_STUDENT_RESET_SECRET on this site and on AggieTrack. Leave them unset on the live site.");
   const student = email ? testStudentByEmail(email) : null;
   if (email && !student) throw new Error("That is not a test student.");
-  if (path === "/api/test-students/load-fixture" && student?.role !== "student") throw new Error("That is not a test student.");
+  if ((path === "/api/test-students/load-fixture" || path === "/api/test-students/clock") && student?.role !== "student") throw new Error("That is not a test student.");
   const forwarded = path === "/api/test-students/load-fixture" ? fixtureForward(extra) : extra;
   const response = await fetch(aggietrackRequest(path, config, student?.email, forwarded));
   const body = await response.json().catch(() => ({}));
