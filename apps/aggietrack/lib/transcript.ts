@@ -54,8 +54,9 @@ export async function getTranscript() {
                 },
             },
         },
-        orderBy: {
-            updatedAt: "desc",
-        },
+        orderBy: [
+            { createdAt: "asc" },
+            { id: "asc" },
+        ],
     });
 }
