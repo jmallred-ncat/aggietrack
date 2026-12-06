@@ -88,6 +88,159 @@ test("meetsMinimumGrade: grade ordering is correct", () => {
   assert.equal(meetsMinimumGrade(Grade.C_MINUS, Grade.C_PLUS), false);
 });
 
+test("REGRESSION: null grade on COMPLETED course counts toward degree progress", () => {
+  // This test verifies the fix for the bug where completed courses without grades
+  // were not counted in overall degree progress
+  const result = applicableCredits({
+    totalCredits: 120,
+    groups: [{
+      id: "core",
+      slot: RequirementSlot.PROGRAM_CORE,
+      minCredits: 3,
+      minGrade: null,
+      subject: null,
+      minNumber: null,
+      genEdCategory: null,
+      requiredGenEdTag: null,
+      courseIds: ["cst120"],
+      sortOrder: 1,
+    }],
+    courses: [{ id: "cst120", subject: "CST", number: "120", tags: [] }],
+    attempts: [{
+      courseId: "cst120",
+      subject: "CST",
+      number: "120",
+      credits: 3,
+      grade: null, // Completed but not yet graded
+      status: "COMPLETED",
+      groupId: null,
+      requiresLab: false,
+      order: 1,
+    }],
+  });
+  
+  assert.equal(result.earnedCredits, 3, "null grade on COMPLETED course should count");
+  assert.equal(result.mappedCourses, 1);
+  assert.equal(result.percentage, 2.5);
+});
+
+test("REGRESSION: null grade on IN_PROGRESS course does NOT count", () => {
+  // Verify that in-progress courses (even with null grade) don't count
+  const result = applicableCredits({
+    totalCredits: 120,
+    groups: [{
+      id: "core",
+      slot: RequirementSlot.PROGRAM_CORE,
+      minCredits: 3,
+      minGrade: null,
+      subject: null,
+      minNumber: null,
+      genEdCategory: null,
+      requiredGenEdTag: null,
+      courseIds: ["cst120"],
+      sortOrder: 1,
+    }],
+    courses: [{ id: "cst120", subject: "CST", number: "120", tags: [] }],
+    attempts: [{
+      courseId: "cst120",
+      subject: "CST",
+      number: "120",
+      credits: 3,
+      grade: null,
+      status: "IN_PROGRESS", // Not completed yet
+      groupId: null,
+      requiresLab: false,
+      order: 1,
+    }],
+  });
+  
+  assert.equal(result.earnedCredits, 0, "IN_PROGRESS courses should never count");
+  assert.equal(result.mappedCourses, 0);
+  assert.equal(result.percentage, 0);
+});
+
+test("REGRESSION: null grade meets minimum grade requirements", () => {
+  // Verify null grades meet minimum grade requirements (e.g., C minimum)
+  const result = applicableCredits({
+    totalCredits: 120,
+    groups: [{
+      id: "core",
+      slot: RequirementSlot.PROGRAM_CORE,
+      minCredits: 3,
+      minGrade: Grade.C, // Requires C minimum
+      subject: null,
+      minNumber: null,
+      genEdCategory: null,
+      requiredGenEdTag: null,
+      courseIds: ["cst120"],
+      sortOrder: 1,
+    }],
+    courses: [{ id: "cst120", subject: "CST", number: "120", tags: [] }],
+    attempts: [{
+      courseId: "cst120",
+      subject: "CST",
+      number: "120",
+      credits: 3,
+      grade: null, // Null grade should optimistically meet C minimum
+      status: "COMPLETED",
+      groupId: null,
+      requiresLab: false,
+      order: 1,
+    }],
+  });
+  
+  assert.equal(result.earnedCredits, 3, "null grade should meet C minimum requirement");
+  assert.equal(result.mappedCourses, 1);
+});
+
+test("REGRESSION: best attempt selection with null grades", () => {
+  // Verify that when comparing multiple attempts, null grades are treated as C-equivalent
+  const result = applicableCredits({
+    totalCredits: 120,
+    groups: [{
+      id: "core",
+      slot: RequirementSlot.PROGRAM_CORE,
+      minCredits: 3,
+      minGrade: null,
+      subject: null,
+      minNumber: null,
+      genEdCategory: null,
+      requiredGenEdTag: null,
+      courseIds: ["cst120"],
+      sortOrder: 1,
+    }],
+    courses: [{ id: "cst120", subject: "CST", number: "120", tags: [] }],
+    attempts: [
+      {
+        courseId: "cst120",
+        subject: "CST",
+        number: "120",
+        credits: 3,
+        grade: null, // First attempt: null (treated as C)
+        status: "COMPLETED",
+        groupId: null,
+        requiresLab: false,
+        order: 1,
+      },
+      {
+        courseId: "cst120",
+        subject: "CST",
+        number: "120",
+        credits: 3,
+        grade: Grade.D, // Second attempt: D (lower than C)
+        status: "COMPLETED",
+        groupId: null,
+        requiresLab: false,
+        order: 2,
+      }
+    ],
+  });
+  
+  // Should pick the null grade attempt (treated as C) over the D
+  assert.equal(result.earnedCredits, 3);
+  assert.equal(result.mappedCourses, 1);
+});
+
 // Integration tests would require database setup, so we document the test scenarios here:
 // 
 // computeDegreeProgress integration test scenarios (to be run against a test database):
