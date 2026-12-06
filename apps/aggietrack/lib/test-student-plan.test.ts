@@ -15,6 +15,7 @@ import {
   nextRegistrationTerm,
   sarahMartinezEmail,
   studentsAssignedToSarah,
+  studentsAssignedToMichael,
   testStudents,
   type FixtureCourse,
 } from "./test-students";
@@ -86,23 +87,28 @@ function assertValidPlan(courses: FixtureCourse[], season: TermSeason) {
   assert.ok(credits >= 12 && credits <= 16, `the plan is ${credits} credits`);
 }
 
-test("Sarah advises Avery, Jordan, and Riley, and Michael advises nobody", () => {
+test("Sarah advises Avery/Jordan/Riley, Michael advises Taylor, others unassigned", () => {
   assert.deepEqual([...studentsAssignedToSarah], [
     "it.start@example.test",
     "it.mid@example.test",
     "it.late@example.test",
   ]);
+  assert.deepEqual([...studentsAssignedToMichael], [
+    "it.retake-f-to-pass@example.test",
+  ]);
   for (const student of testStudents) {
     const advisor = assignedAdvisorEmail(student.email);
     if ((studentsAssignedToSarah as readonly string[]).includes(student.email)) {
-      assert.equal(advisor, sarahMartinezEmail);
+      assert.equal(advisor, sarahMartinezEmail, `${student.email} should be assigned to Sarah`);
+    } else if ((studentsAssignedToMichael as readonly string[]).includes(student.email)) {
+      assert.equal(advisor, michaelChenEmail, `${student.email} should be assigned to Michael`);
     } else {
-      assert.equal(advisor, null);
+      assert.equal(advisor, null, `${student.email} should be unassigned`);
     }
   }
   const advisees = (advisorEmail: string) => testStudents.filter((student) => assignedAdvisorEmail(student.email) === advisorEmail);
-  assert.equal(advisees(sarahMartinezEmail).length, studentsAssignedToSarah.length);
-  assert.equal(advisees(michaelChenEmail).length, 0);
+  assert.equal(advisees(sarahMartinezEmail).length, studentsAssignedToSarah.length, "Sarah should have 3 advisees");
+  assert.equal(advisees(michaelChenEmail).length, studentsAssignedToMichael.length, "Michael should have 1 advisee (Taylor)");
 });
 
 test("the next term follows the loaded fall and spring calendar", () => {
