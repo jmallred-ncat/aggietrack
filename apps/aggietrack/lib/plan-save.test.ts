@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PLAN_SAVE_DEADLINE_MS, PLAN_SAVE_FAILED, finishPlanSave, type PlanSaveResult } from "./plan-save";
 
-test("add and remove finish within the 15 second deadline", async () => {
-    assert.equal(PLAN_SAVE_DEADLINE_MS, 15_000);
+test("add and remove finish within the 13 second client deadline", async () => {
+    assert.equal(PLAN_SAVE_DEADLINE_MS, 13_000, "Client deadline is 13s for safety margin below 12s server deadline");
     const started = Date.now();
     const added = await finishPlanSave(async () => ({ success: true as const, added: "CST 130" }));
     const removed = await finishPlanSave(async () => ({ success: true as const, removed: "CST 130" }));

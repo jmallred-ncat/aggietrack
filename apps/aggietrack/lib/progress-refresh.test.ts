@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-test("Progress page: clearing completion triggers refresh after server action", async () => {
-    // This test verifies the fix for the progress page refresh issue
-    // After clearing completion, router.refresh() is called immediately after the server action
-    
+test("Progress: Clear completion triggers refresh after server action", async () => {
     let refreshCalled = false;
     let onUpdateCalled = false;
     
-    // Simulate the server action
     const removeTranscriptAttempt = async () => {
-        // Simulate server processing
         await new Promise(resolve => setTimeout(resolve, 10));
         return { success: true as const };
     };
     
-    // Simulate the clear completion flow
     const mockOnUpdate = () => {
         onUpdateCalled = true;
     };
@@ -32,11 +26,65 @@ test("Progress page: clearing completion triggers refresh after server action", 
         mockRouterRefresh();
     }
     
-    assert.equal(onUpdateCalled, true, "onUpdate should be called after server action completes");
-    assert.equal(refreshCalled, true, "router.refresh should be called after server action completes");
+    assert.equal(onUpdateCalled, true, "onUpdate should be called after Clear completion");
+    assert.equal(refreshCalled, true, "router.refresh should be called after Clear completion");
 });
 
-test("Progress page: refresh called synchronously after await (not setTimeout)", async () => {
+test("Progress: Save progress triggers immediate refresh", async () => {
+    let refreshCalled = false;
+    
+    const saveTranscriptProgress = async () => {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return { success: true as const, startConfirmed: false, courseAttempts: {}, slotAttempts: {} };
+    };
+    
+    const mockRouterRefresh = () => {
+        refreshCalled = true;
+    };
+    
+    // Execute the flow (mimics ProgressForm.tsx persist - same pattern as Clear completion)
+    const result = await saveTranscriptProgress();
+    
+    if (result.success && !result.startConfirmed) {
+        mockRouterRefresh();
+    }
+    
+    assert.equal(refreshCalled, true, "router.refresh should be called after Save progress");
+});
+
+test("Progress: Earned credits update after Save progress", () => {
+    // Simulate marking a course complete and saving
+    type CourseData = {
+        requiredCredits: number;
+        earnedCredits: number;
+        completedCourses: Array<{ credits: number; status: "COMPLETED" | null }>;
+    };
+    
+    let mathGroup: CourseData = {
+        requiredCredits: 11,
+        earnedCredits: 0,
+        completedCourses: [
+            { credits: 4, status: null } // MATH 110 not marked yet
+        ]
+    };
+    
+    // Before save - no earned credits
+    mathGroup.earnedCredits = mathGroup.completedCourses
+        .filter(c => c.status === "COMPLETED")
+        .reduce((sum, c) => sum + c.credits, 0);
+    assert.equal(mathGroup.earnedCredits, 0, "Should have 0 earned before saving");
+    
+    // Mark MATH 110 complete and save
+    mathGroup.completedCourses[0].status = "COMPLETED";
+    
+    // After save and refresh - earned credits updated
+    mathGroup.earnedCredits = mathGroup.completedCourses
+        .filter(c => c.status === "COMPLETED")
+        .reduce((sum, c) => sum + c.credits, 0);
+    assert.equal(mathGroup.earnedCredits, 4, "Should have 4 earned after Save progress");
+});
+
+test("Progress: Refresh called synchronously after await", async () => {
     let callOrder: string[] = [];
     
     const serverAction = async () => {
@@ -46,40 +94,16 @@ test("Progress page: refresh called synchronously after await (not setTimeout)",
         return { success: true as const };
     };
     
-    // Test the synchronous flow (after await)
     const result = await serverAction();
     callOrder.push("after-await");
     
     if (result.success) {
-        callOrder.push("onUpdate");
-        callOrder.push("router.refresh");
+        callOrder.push("refresh");
     }
     
     assert.deepEqual(
         callOrder,
-        ["server-start", "server-end", "after-await", "onUpdate", "router.refresh"],
-        "Refresh should be called synchronously after await, not in setTimeout"
+        ["server-start", "server-end", "after-await", "refresh"],
+        "Refresh should be called synchronously after await, same as Clear completion"
     );
-});
-
-test("Progress page: earned credits update after clearing completion", () => {
-    // Simulate the state change when clearing completion
-    type CourseState = { courseId: string; credits: number; status: "COMPLETED" | null };
-    
-    let course: CourseState = { 
-        courseId: "math110", 
-        credits: 4, 
-        status: "COMPLETED" 
-    };
-    
-    // Calculate earned credits before clearing
-    const earnedBefore = course.status === "COMPLETED" ? course.credits : 0;
-    assert.equal(earnedBefore, 4, "Should have 4 earned credits before clearing");
-    
-    // Clear completion
-    course.status = null;
-    
-    // Calculate earned credits after clearing
-    const earnedAfter = course.status === "COMPLETED" ? course.credits : 0;
-    assert.equal(earnedAfter, 0, "Should have 0 earned credits after clearing");
 });

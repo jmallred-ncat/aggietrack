@@ -121,7 +121,7 @@ const companionSchema = z.array(z.string().min(1)).max(8);
 
 export async function addPlannedCourse(termId: string, courseId: string, companionIds: string[] = [], expectedRevision?: number) {
     const requestStartTime = Date.now();
-    const deadline = requestStartTime + 15_000;
+    const deadline = requestStartTime + 12_000; // 12s server deadline, below 13s client deadline
     
     const profile = await requireStudentProfile();
     const companions = companionSchema.safeParse(companionIds);
@@ -312,7 +312,7 @@ export async function addPlannedCourse(termId: string, courseId: string, compani
 
 export async function removePlannedCourse(plannedCourseId: string, expectedRevision?: number) {
     const requestStartTime = Date.now();
-    const deadline = requestStartTime + 15_000;
+    const deadline = requestStartTime + 12_000; // 12s server deadline, below 13s client deadline
     
     const profile = await requireStudentProfile();
     if (!idSchema.safeParse(plannedCourseId).success) {
