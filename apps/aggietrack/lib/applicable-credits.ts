@@ -208,7 +208,8 @@ export function applicableCredits(input: {
     let bestOrder = -1;
     for (const attempt of completed) {
       if (!earnsDegreeCredit(attempt.grade) || !meetsMinimumGrade(attempt.grade, group.minGrade)) continue;
-      const rank = GRADE_ORDER[attempt.grade!];
+      // Treat null grades (completed but not yet graded) as C for ranking purposes
+      const rank = attempt.grade !== null ? GRADE_ORDER[attempt.grade] : GRADE_ORDER[Grade.C];
       if (rank > bestOrder) {
         bestOrder = rank;
         best = attempt;
