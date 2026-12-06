@@ -1,6 +1,7 @@
 import {
   GenEdTag,
   Grade,
+  Prisma,
   RequirementSlot,
   type PrismaClient,
 } from "../../lib/generated/prisma/client";
@@ -197,6 +198,10 @@ export async function replaceCurriculum(
     // recreates, instead of inserting a gen-ed category the first seed just wrote.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aggietrack.curriculum'), hashtext(${catalogYearId}))`;
 
+    // Deleting these rows sets transcript slot links to null. Remember each
+    // placement so the recreated handbook slot can be attached again.
+    const placements = await slotPlacements(tx, catalogYearId);
+
     await tx.requirementGroup.deleteMany({ where: { catalogYearId } });
     await tx.recommendedTerm.deleteMany({ where: { catalogYearId } });
     await tx.courseAttribute.deleteMany({ where: { catalogYearId } });
@@ -265,5 +270,77 @@ export async function replaceCurriculum(
         })),
       });
     }
+
+    await restoreSlotPlacements(tx, catalogYearId, placements);
   }, { timeout: 60_000 });
+}
+
+type SlotPlacement = {
+  entryId: string;
+  sequence: number;
+  sortOrder: number;
+  groupName: string;
+  requiresLab: boolean;
+};
+
+async function slotPlacements(tx: Prisma.TransactionClient, catalogYearId: string) {
+  const entries = await tx.transcriptEntry.findMany({
+    where: { recommendedTermCourse: { term: { catalogYearId } } },
+    select: {
+      id: true,
+      recommendedTermCourse: {
+        select: {
+          sortOrder: true,
+          requiresLab: true,
+          requirementGroup: { select: { name: true } },
+          term: { select: { sequence: true } },
+        },
+      },
+    },
+  });
+  const placements: SlotPlacement[] = [];
+  for (const entry of entries) {
+    const slot = entry.recommendedTermCourse;
+    if (!slot?.requirementGroup) continue;
+    placements.push({
+      entryId: entry.id,
+      sequence: slot.term.sequence,
+      sortOrder: slot.sortOrder,
+      groupName: slot.requirementGroup.name,
+      requiresLab: slot.requiresLab,
+    });
+  }
+  return placements;
+}
+
+async function restoreSlotPlacements(
+  tx: Prisma.TransactionClient,
+  catalogYearId: string,
+  placements: readonly SlotPlacement[],
+) {
+  if (placements.length === 0) return;
+  const slots = await tx.recommendedTermCourse.findMany({
+    where: { term: { catalogYearId }, requirementGroupId: { not: null } },
+    select: {
+      id: true,
+      sortOrder: true,
+      requiresLab: true,
+      requirementGroup: { select: { name: true } },
+      term: { select: { sequence: true } },
+    },
+  });
+  for (const placement of placements) {
+    const sameSlot = (slot: (typeof slots)[number]) =>
+      slot.term.sequence === placement.sequence
+      && slot.requiresLab === placement.requiresLab
+      && slot.requirementGroup?.name === placement.groupName;
+    const exact = slots.find((slot) => sameSlot(slot) && slot.sortOrder === placement.sortOrder);
+    const loose = slots.filter(sameSlot);
+    const chosen = exact ?? (loose.length === 1 ? loose[0] : undefined);
+    if (!chosen) continue;
+    await tx.transcriptEntry.update({
+      where: { id: placement.entryId },
+      data: { recommendedTermCourseId: chosen.id },
+    });
+  }
 }
