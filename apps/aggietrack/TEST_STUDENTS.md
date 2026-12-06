@@ -9,7 +9,7 @@ This document lists test students, their scenarios, and expected progress metric
 | Avery Cole | it.start@example.test | Freshman | Fresh start | 0 | 0.0% | — | — | 0 | None |
 | Jordan Hale | it.mid@example.test | Junior | Mid-program + in-progress | 48 | 40.0% | 3.41 | 3.41 | 48 | Cum Laude pace |
 | Riley Brooks | it.late@example.test | Senior | Near graduation | 92 | 76.7% | 3.64 | 3.64 | 86 | Magna Cum Laude pace |
-| Taylor Morgan | it.retake-f-to-pass@example.test | Sophomore | F→B retake + D below-min | 29 | 24.2% | 3.02 | 2.76 | 35 | None |
+| Taylor Morgan | it.retake-f-to-pass@example.test | Sophomore | F→B retake + D below-min + advisor Michael Chen | 29 | 24.2% | 3.02 | 2.76 | 35 | None |
 | Casey Parker | it.retake-c-to-a@example.test | Sophomore | W→A retake | 32 | 26.7% | 3.61 | 3.61 | 32 | On track for Magna Cum Laude |
 | Alex Rivera | it.diverse-grades@example.test | Junior | Diverse grades + typed elective | 44 | 36.7% | 2.83 | 2.83 | 40 | None |
 | Morgan Lee | it.over-credits@example.test | Senior | Full curriculum | 120 | 100.0% | 3.98 | 3.98 | 114 | Summa Cum Laude pace |
@@ -94,7 +94,8 @@ This document lists test students, their scenarios, and expected progress metric
 - **Adjusted GPA:** **2.76** (96.7 / 35; the F and the B both count)
 - **Resident Hours:** 35 (every letter-graded attempt, including the F)
 - **Honors Badge:** **None** (below 3.25 threshold)
-- **Purpose:** Failed course with passing retake, and un-retaken below-minimum grade
+- **Advisor:** Michael Chen (`advisor.2@example.test`)
+- **Purpose:** Failed course with passing retake, un-retaken below-minimum grade, and advisor isolation testing (Michael's only advisee)
 - **Transcript:**
   - Terms 1-2 base courses: B grades
   - **CST 112:** F (first attempt), B (retake) - only B counts in GPA (repeat rule)
@@ -224,8 +225,8 @@ When test accounts are reset, advisor availability is cleaned and restored to th
 - **Reset All Students:** Applies individual student reset for each student in order: Avery Cole, then Jordan Hale, then Riley Brooks. Since Jordan's reset wipes all availability and then restores his session, the final state is clean baseline availability with only Jordan's seeded session, regardless of whether Avery or Riley had sessions before Jordan's reset.
 
 The baseline fixture is:
-- **Sarah Martinez:** No weekly term schedules, no published open times, no stray bookings or unavailability blocks, except Jordan's seeded session (see Jordan Hale above).
-- **Michael Chen:** No availability (not assigned to any test student).
+- **Sarah Martinez:** No weekly term schedules, no published open times, no stray bookings or unavailability blocks, except Jordan's seeded session (see Jordan Hale above). Assigned to Avery Cole, Jordan Hale, and Riley Brooks.
+- **Michael Chen:** No availability, no seeded sessions. Assigned to Taylor Morgan only (supports advisor isolation testing in T-29).
 
 This design ensures the Demo 2 recording can show Sarah setting and publishing weekly hours from a clean slate, and Test Manager always returns to a consistent known state. Individual testing of Avery or Riley mid-workflow won't break Sarah's schedule unless Jordan is reset.
 

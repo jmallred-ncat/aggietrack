@@ -322,22 +322,23 @@ const CourseCard = memo(function CourseCard({
     );
 
     return <Card className="not-typeset">
-        <div className={cn("flex flex-1 flex-col", blockedByPrerequisites && "[&_.muted-when-unavailable]:text-muted-foreground/75")}>
+        <div className="flex flex-1 flex-col">
             <CardHeader>
                 <div className="flex w-full items-center justify-between gap-2">
-                    <Badge className={cn("font-mono", blockedByPrerequisites && "opacity-60")}>{course.subject} {course.number}</Badge>
-                    <span className={cn("flex items-center gap-2", blockedByPrerequisites && "opacity-60")}>
+                    <Badge className="font-mono">{course.subject} {course.number}</Badge>
+                    <span className="flex items-center gap-2">
+                        {blockedByPrerequisites && <Badge variant="outline" className="text-xs">Unavailable</Badge>}
                         {hasRequirements && <PrerequisiteMark />}
                         <CourseKindIcon lab={course.isLab} />
                     </span>
                 </div>
-                <CardTitle className={cn("line-clamp-2", blockedByPrerequisites && "muted-when-unavailable")}>{course.title}</CardTitle>
-                <CardDescription className={cn("text-xs", blockedByPrerequisites && "muted-when-unavailable")}>
+                <CardTitle className={cn("line-clamp-2", blockedByPrerequisites && "text-gray-600 dark:text-gray-400")}>{course.title}</CardTitle>
+                <CardDescription className={cn("text-xs", blockedByPrerequisites && "text-gray-600 dark:text-gray-400")}>
                     {course.credits} {pluralize("Credit", course.credits)} • {convertCourseOfferedIn(course.offeredIn, true)}
                 </CardDescription>
             </CardHeader>
             <CardContent className="flex-1 mt-2">
-                <p className={cn("line-clamp-2 text-sm text-muted-foreground", blockedByPrerequisites && "muted-when-unavailable")}>{course.description}</p>
+                <p className={cn("line-clamp-2 text-sm", blockedByPrerequisites ? "text-gray-600 dark:text-gray-400" : "text-muted-foreground")}>{course.description}</p>
                 {needsAdvisorReview && <AdvisorReviewNotice className="mt-3" />}
             </CardContent>
         </div>

@@ -7,13 +7,13 @@ export type TestStudentCard = {
 };
 
 export const assignedToSarah = "Assigned to Avery, Jordan, Riley";
-export const notAssignedToTestStudent = "Not assigned to any test student";
+export const assignedToMichael = "Assigned to Taylor";
 
 export const testStudentCards: TestStudentCard[] = [
   { email: "it.start@example.test", name: "Avery Cole", place: "Information Technology 2025. Just started, with no prior coursework (0 credits).", role: "student" },
   { email: "it.mid@example.test", name: "Jordan Hale", place: "Information Technology 2025. Junior: 48 credits, 40%, GPA 3.41. Varied A/A-/B+/B, term 4 in progress.", role: "student" },
   { email: "it.late@example.test", name: "Riley Brooks", place: "Information Technology 2025. Senior: 92 credits, 76.7%, GPA 3.64. Strong A/A-/B+/B, ENGL 100 and MATH 224 transfer.", role: "student" },
-  { email: "it.retake-f-to-pass@example.test", name: "Taylor Morgan", place: "Information Technology 2025. Sophomore: 29 credits, 24.2%, GPA 3.02. F then B on CST 112, and a D in CST 120 that is not retaken.", role: "student" },
+  { email: "it.retake-f-to-pass@example.test", name: "Taylor Morgan", place: "Information Technology 2025. Sophomore: 29 credits, 24.2%, GPA 3.02. F then B on CST 112, and a D in CST 120 that is not retaken. Assigned to Michael Chen.", role: "student" },
   { email: "it.retake-c-to-a@example.test", name: "Casey Parker", place: "Information Technology 2025. Sophomore: 32 credits, 26.7%, GPA 3.61. W then A on CST 130.", role: "student" },
   { email: "it.diverse-grades@example.test", name: "Alex Rivera", place: "Information Technology 2025. Junior: 44 credits, 36.7%, GPA 2.83. P, TR, W, I, and F, plus JOUR 101 typed into a free elective.", role: "student" },
   { email: "it.over-credits@example.test", name: "Morgan Lee", place: "Information Technology 2025. Senior: 120 credits, 100%, GPA 3.98. Mostly A, with A- in ENGL 101 and ECON 200. ENGL 100 and MATH 224 transfer.", role: "student" },
@@ -21,7 +21,7 @@ export const testStudentCards: TestStudentCard[] = [
 
 export const testAdvisorCards: TestStudentCard[] = [
   { email: "advisor.1@example.test", name: "Sarah Martinez", place: "Academic advisor. Test account for reviewing student plans and providing guidance.", role: "advisor", assignment: assignedToSarah },
-  { email: "advisor.2@example.test", name: "Michael Chen", place: "Academic advisor. Test account for advisor workflow and plan approval testing.", role: "advisor", assignment: notAssignedToTestStudent },
+  { email: "advisor.2@example.test", name: "Michael Chen", place: "Academic advisor. Test account for advisor workflow and plan approval testing.", role: "advisor", assignment: assignedToMichael },
 ];
 
 export const testAccountCards = [...testStudentCards, ...testAdvisorCards];
