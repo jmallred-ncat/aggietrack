@@ -16,7 +16,8 @@
     "generate": "prisma generate",
     "db:setup": "prisma migrate deploy && prisma db seed",
     "db:studio": "prisma studio",
-    "email:dev": "email dev --dir emails --port 4001"
+    "email:dev": "email dev --dir emails --port 4001",
+    "hash-password": "node --import tsx scripts/hash-password.ts"
   },
   "dependencies": {
     "@aggietrack/ui": "workspace:*",
