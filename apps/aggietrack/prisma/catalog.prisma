@@ -55,6 +55,7 @@ model CourseAttribute {
 
   @@unique([courseId, catalogYearId, tag])
   @@index([catalogYearId, tag])
+  @@index([catalogYearId, courseId])
 }
 
 /// One AND-clause of a course's prerequisites or corequisites.

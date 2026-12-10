@@ -74,6 +74,7 @@ model TranscriptEntry {
   @@index([studentId, status])
   @@index([courseId])
   @@index([recommendedTermCourseId])
+  @@index([studentId, courseId])
 }
 
 /// One registration term a student submits for an advisor to review.
@@ -116,6 +117,7 @@ model PlannedCourse {
 
   @@unique([plannedTermId, courseId])
   @@index([courseId])
+  @@index([plannedTermId])
 }
 
 /// Shared conversation and review events for one term plan.
