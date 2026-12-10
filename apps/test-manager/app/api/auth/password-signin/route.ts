@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateWithPassword, ensurePasswordUser } from "@/lib/password-auth";
-import { getPrisma } from "@/lib/prisma";
+import { getAuth } from "@/lib/auth";
 import { withSharedDatabase } from "@/lib/shared-database";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHmac } from "node:crypto";
+import { getPrisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function signCookie(value: string, secret: string): string {
+  const signature = createHmac("sha256", secret)
+    .update(value)
+    .digest("base64url");
+  return `${value}.${signature}`;
+}
 
 export async function POST(request: NextRequest) {
   return withSharedDatabase(async () => {
@@ -35,13 +43,16 @@ export async function POST(request: NextRequest) {
 
       const user = await ensurePasswordUser(result.login);
       
+      const auth = getAuth();
       const db = getPrisma();
-      const sessionToken = randomBytes(32).toString("hex");
-      const expiresAt = new Date(Date.now() + 60 * 60 * 24 * 7 * 1000);
+      
+      const sessionToken = randomBytes(32).toString("base64url");
+      const sessionId = randomBytes(16).toString("hex");
+      const expiresAt = new Date(Date.now() + auth.options.session.expiresIn * 1000);
       
       await db.session.create({
         data: {
-          id: randomBytes(16).toString("hex"),
+          id: sessionId,
           token: sessionToken,
           userId: user.id,
           expiresAt,
@@ -52,8 +63,23 @@ export async function POST(request: NextRequest) {
 
       const response = NextResponse.json({ success: true });
       
-      const sessionCookie = `aggietrack-test-manager.session_token=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 7}`;
-      response.headers.set("Set-Cookie", sessionCookie);
+      const signedToken = signCookie(sessionToken, auth.options.secret);
+      const cookieName = `${auth.options.advanced.cookiePrefix}.session_token`;
+      const isSecure = auth.options.baseURL.startsWith("https://");
+      
+      const cookieAttributes = [
+        `${cookieName}=${signedToken}`,
+        "Path=/",
+        "HttpOnly",
+        "SameSite=Lax",
+        `Max-Age=${auth.options.session.expiresIn}`,
+      ];
+      
+      if (isSecure) {
+        cookieAttributes.push("Secure");
+      }
+      
+      response.headers.set("Set-Cookie", cookieAttributes.join("; "));
 
       return response;
     } catch (error) {
