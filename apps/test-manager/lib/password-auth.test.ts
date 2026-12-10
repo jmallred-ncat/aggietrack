@@ -219,31 +219,3 @@ test("successful authentication clears failed attempts", async () => {
   if (original !== undefined) process.env.TM_PASSWORD_LOGINS = original;
   else delete process.env.TM_PASSWORD_LOGINS;
 });
-
-test("session cookie is properly signed with Better Auth secret", async () => {
-  const { randomBytes, createHmac } = await import("node:crypto");
-  
-  const originalSecret = process.env.TEST_MANAGER_AUTH_SECRET;
-  const testSecret = randomBytes(32).toString("hex");
-  process.env.TEST_MANAGER_AUTH_SECRET = testSecret;
-  
-  const { getAuth } = await import("./auth");
-  const auth = getAuth();
-  
-  const sessionToken = randomBytes(32).toString("base64url");
-  
-  const signature = createHmac("sha256", testSecret)
-    .update(sessionToken)
-    .digest("base64url");
-  const signedToken = `${sessionToken}.${signature}`;
-  
-  assert.ok(signedToken.includes("."), "Signed token should contain a signature separator");
-  assert.equal(signedToken.split(".")[0], sessionToken, "First part should be the session token");
-  assert.equal(signedToken.split(".")[1], signature, "Second part should be the signature");
-  
-  const cookieName = `${auth.options.advanced.cookiePrefix}.session_token`;
-  assert.equal(cookieName, "aggietrack-test-manager.session_token", "Cookie name should match the configured prefix");
-  
-  if (originalSecret !== undefined) process.env.TEST_MANAGER_AUTH_SECRET = originalSecret;
-  else delete process.env.TEST_MANAGER_AUTH_SECRET;
-});

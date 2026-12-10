@@ -90,3 +90,85 @@ test("React Email renders the magic-link button, expiry, and plain text", async 
   assert(text.includes("10 minutes"));
   assert(text.includes("can be used once"));
 });
+
+test("password authentication creates sessions accepted by Better Auth", async () => {
+  const { hashPassword } = await import("./password-auth");
+  const { randomBytes, createHmac } = await import("node:crypto");
+  
+  const directory = mkdtempSync(join(tmpdir(), "test-manager-password-"));
+  const db = createPrisma(`file:${join(directory, "isolated.db")}`);
+  const baseURL = "http://127.0.0.1:3998";
+  const originalLogins = process.env.TM_PASSWORD_LOGINS;
+  const originalSecret = process.env.TEST_MANAGER_AUTH_SECRET;
+  
+  try {
+    for (const migration of readdirSync(resolve("prisma/migrations")).filter(name => !name.endsWith(".toml")).sort()) {
+      for (const sql of readFileSync(resolve("prisma/migrations", migration, "migration.sql"), "utf8").split(";").filter(sql => sql.trim())) {
+        await db.$executeRawUnsafe(sql);
+      }
+    }
+    
+    const testSecret = randomBytes(32).toString("hex");
+    process.env.TEST_MANAGER_AUTH_SECRET = testSecret;
+    
+    const testPassword = "test-password-123";
+    const passwordHash = await hashPassword(testPassword);
+    process.env.TM_PASSWORD_LOGINS = JSON.stringify([
+      { username: "khogan", name: "Karreem Hogan", passwordHash, role: "user" }
+    ]);
+    
+    const auth = createTestAuth({ db, secret: testSecret, baseURL });
+    const ctx = await auth.$context;
+    
+    const { authenticateWithPassword } = await import("./password-auth");
+    
+    const wrongPasswordResult = await authenticateWithPassword("khogan", "wrong-password", "127.0.0.1");
+    assert.equal(wrongPasswordResult.success, false);
+    assert.equal(wrongPasswordResult.error, "Invalid username or password.");
+    
+    const correctResult = await authenticateWithPassword("khogan", testPassword, "127.0.0.1");
+    assert.equal(correctResult.success, true);
+    if (!correctResult.success) return;
+    
+    const user = await db.user.create({
+      data: {
+        id: randomBytes(16).toString("hex"),
+        email: "khogan@users.test.aggietrack.space",
+        name: "Karreem Hogan",
+        emailVerified: true,
+        role: "user",
+      },
+    });
+    assert.equal(user.email, "khogan@users.test.aggietrack.space");
+    assert.equal(user.name, "Karreem Hogan");
+    assert.equal(user.emailVerified, true);
+    
+    const session = await ctx.internalAdapter.createSession(user.id);
+    
+    assert.ok(session.token, "Session should have a token");
+    assert.ok(session.expiresAt, "Session should have an expiry");
+    
+    const signature = createHmac("sha256", testSecret)
+      .update(session.token)
+      .digest("base64");
+    const signedToken = `${session.token}.${signature}`;
+    
+    const cookieName = ctx.authCookies.sessionToken.name;
+    const cookie = `${cookieName}=${signedToken}`;
+    
+    const retrievedSession = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    
+    assert.ok(retrievedSession, "Session should be retrievable");
+    assert.equal(retrievedSession.user.id, user.id, "Session should belong to the test user");
+    assert.equal(retrievedSession.user.email, user.email, "Session user email should match");
+    assert.equal(retrievedSession.user.name, "Karreem Hogan", "Session user name should match");
+    
+  } finally {
+    await db.$disconnect();
+    rmSync(directory, { recursive: true, force: true });
+    if (originalLogins !== undefined) process.env.TM_PASSWORD_LOGINS = originalLogins;
+    else delete process.env.TM_PASSWORD_LOGINS;
+    if (originalSecret !== undefined) process.env.TEST_MANAGER_AUTH_SECRET = originalSecret;
+    else delete process.env.TEST_MANAGER_AUTH_SECRET;
+  }
+});

@@ -2,17 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { authenticateWithPassword, ensurePasswordUser } from "@/lib/password-auth";
 import { getAuth } from "@/lib/auth";
 import { withSharedDatabase } from "@/lib/shared-database";
-import { randomBytes, createHmac } from "node:crypto";
-import { getPrisma } from "@/lib/prisma";
+import { createHmac } from "node:crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function signCookie(value: string, secret: string): string {
-  const signature = createHmac("sha256", secret)
-    .update(value)
-    .digest("base64url");
-  return `${value}.${signature}`;
+function serializeCookie(name: string, value: string, options: {
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: string;
+  path?: string;
+  maxAge?: number;
+}): string {
+  const parts = [`${name}=${value}`];
+  if (options.httpOnly) parts.push("HttpOnly");
+  if (options.secure) parts.push("Secure");
+  if (options.sameSite) parts.push(`SameSite=${options.sameSite}`);
+  if (options.path) parts.push(`Path=${options.path}`);
+  if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+  return parts.join("; ");
 }
 
 export async function POST(request: NextRequest) {
@@ -44,42 +52,30 @@ export async function POST(request: NextRequest) {
       const user = await ensurePasswordUser(result.login);
       
       const auth = getAuth();
-      const db = getPrisma();
+      const ctx = await auth.$context;
       
-      const sessionToken = randomBytes(32).toString("base64url");
-      const sessionId = randomBytes(16).toString("hex");
-      const expiresAt = new Date(Date.now() + auth.options.session.expiresIn * 1000);
-      
-      await db.session.create({
-        data: {
-          id: sessionId,
-          token: sessionToken,
-          userId: user.id,
-          expiresAt,
-          ipAddress: ip,
-          userAgent: request.headers.get("user-agent") || undefined,
-        },
-      });
+      const session = await ctx.internalAdapter.createSession(user.id);
 
       const response = NextResponse.json({ success: true });
       
-      const signedToken = signCookie(sessionToken, auth.options.secret);
-      const cookieName = `${auth.options.advanced.cookiePrefix}.session_token`;
-      const isSecure = auth.options.baseURL.startsWith("https://");
+      const signature = createHmac("sha256", ctx.secret)
+        .update(session.token)
+        .digest("base64");
+      const signedToken = `${session.token}.${signature}`;
       
-      const cookieAttributes = [
-        `${cookieName}=${signedToken}`,
-        "Path=/",
-        "HttpOnly",
-        "SameSite=Lax",
-        `Max-Age=${auth.options.session.expiresIn}`,
-      ];
+      const cookieName = ctx.authCookies.sessionToken.name;
+      const maxAge = Math.floor((session.expiresAt.getTime() - Date.now()) / 1000);
+      const isSecure = ctx.baseURL.startsWith("https://");
       
-      if (isSecure) {
-        cookieAttributes.push("Secure");
-      }
+      const cookie = serializeCookie(cookieName, signedToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: "Lax",
+        path: "/",
+        maxAge,
+      });
       
-      response.headers.set("Set-Cookie", cookieAttributes.join("; "));
+      response.headers.set("Set-Cookie", cookie);
 
       return response;
     } catch (error) {
